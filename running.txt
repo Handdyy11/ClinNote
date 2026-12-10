@@ -15,12 +15,12 @@ SECRET_KEY=replace-with-a-long-random-secret
 # start the api :
 cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\backend
 .\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --reload
+python -m uvicorn app.main:app --reload --port 8765
 
 #API available at - 
-API: http://localhost:8000
-Swagger documentation: http://localhost:8000/docs
-Health check: http://localhost:8000/health  
+API: http://localhost:8765
+Swagger documentation: http://localhost:8765/docs
+Health check: http://localhost:8765/health
 
 #Load Synthetic demo data
 cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\backend
@@ -35,3 +35,14 @@ Password: Demo-ClinNote-2026!
 cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\frontend
 npm install
 npm run dev
+
+# Local AI (optional): install Ollama locally, then run:
+ollama pull qwen2.5:7b
+
+# Offline Whisper model (first download requires internet):
+cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\backend
+.\.venv\Scripts\Activate.ps1
+python -m app.ai.download_whisper
+
+# AI workspace setup details:
+docs\ai-integration.md

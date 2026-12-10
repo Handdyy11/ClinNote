@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -109,3 +110,87 @@ def test_consultation_notes_transcript_and_completion_lock():
     assert client.put(f"/api/consultations/{cid}/transcript", headers=headers, json={"text": "Manually reviewed transcript"}).status_code == 200
     assert client.patch(f"/api/consultations/{cid}", headers=headers, json={"status": "completed"}).status_code == 200
     assert client.patch(f"/api/consultations/{cid}", headers=headers, json={"notes": "Late edit"}).status_code == 409
+
+def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(monkeypatch):
+    from app.api import clinical_ai
+
+    fields = {
+        "chief_complaint": "Follow-up visit",
+        "history_present_illness": "Patient reports improvement.",
+        "medical_history": "",
+        "clinical_findings": "",
+        "diagnosis": "",
+        "medications": "",
+        "treatment_plan": "",
+        "advice": "",
+        "follow_up": "",
+    }
+
+    def fake_generate(prompt, *, json_mode=False):
+        return json.dumps(fields) if json_mode else "Recorded history summary."
+
+    monkeypatch.setattr(clinical_ai.llm, "generate", fake_generate)
+    owner = account("local-ai-owner@example.com")
+    other_doctor = account("local-ai-other@example.com")
+    patient = client.post(
+        "/api/patients",
+        headers=owner,
+        json={"full_name": "Local AI Patient", "date_of_birth": "1980-05-01"},
+    ).json()
+
+    summary = client.post(f"/api/ai/patients/{patient['id']}/summary", headers=owner)
+    assert summary.status_code == 200
+    assert summary.json()["source"] == "local_ollama"
+    assert summary.json()["summary"] == "Recorded history summary."
+    assert client.post(
+        f"/api/ai/patients/{patient['id']}/assistant",
+        headers=owner,
+        json={"question": "Which allergies are recorded?"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/ai/patients/{patient['id']}/summary",
+        headers=other_doctor,
+    ).status_code == 404
+
+    draft = client.post(
+        "/api/ai/reports/draft",
+        headers=owner,
+        json={"patient_id": patient["id"], "transcript": "Follow-up visit. Patient reports improvement."},
+    )
+    assert draft.status_code == 200
+    assert draft.json()["chief_complaint"] == "Follow-up visit"
+
+def test_uploaded_audio_can_be_transcribed_locally(monkeypatch, tmp_path):
+    from app.api import consultations
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(consultations.whisper, "transcribe", lambda path, model: "Synthetic local transcript.")
+    headers = account("transcription-doctor@example.com")
+    patient = client.post(
+        "/api/patients",
+        headers=headers,
+        json={"full_name": "Transcription Patient", "date_of_birth": "1985-01-03"},
+    ).json()
+    consultation = client.post(
+        "/api/consultations",
+        headers=headers,
+        json={"patient_id": patient["id"]},
+    ).json()
+
+    uploaded = client.post(
+        f"/api/consultations/{consultation['id']}/audio",
+        headers=headers,
+        files={"audio": ("visit.mp4", b"synthetic-media", "video/mp4")},
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["status"] == "stored_locally"
+
+    transcript = client.post(
+        f"/api/consultations/{consultation['id']}/transcribe",
+        headers=headers,
+    )
+    assert transcript.status_code == 200
+    assert transcript.json() == {
+        "text": "Synthetic local transcript.",
+        "source": "faster-whisper",
+    }
