@@ -1,0 +1,81 @@
+.visit-transcription {
+  display: grid;
+  gap: 14px;
+}
+
+.visit-picker,
+.transcript-field {
+  display: grid;
+  gap: 7px;
+  color: #516b73;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.visit-picker select,
+.transcript-field textarea {
+  width: 100%;
+  border: 1px solid #dfe8e8;
+  border-radius: 7px;
+  background: #fff;
+  color: #27444d;
+  padding: 10px 11px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.transcript-field textarea {
+  resize: vertical;
+  min-height: 220px;
+  line-height: 1.6;
+}
+
+.media-status,
+.local-ai-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #71868c;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.media-status {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.media-status p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.transcript-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upload-control {
+  position: relative;
+  overflow: hidden;
+}
+
+.upload-control input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.local-ai-caption {
+  align-items: flex-start;
+  line-height: 1.5;
+}
