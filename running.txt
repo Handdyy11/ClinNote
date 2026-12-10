@@ -1,0 +1,37 @@
+# Run the backend 
+
+cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project
+
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+
+# Replace your secret key 
+SECRET_KEY=replace-with-a-long-random-secret
+
+# start the api :
+cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\backend
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload
+
+#API available at - 
+API: http://localhost:8000
+Swagger documentation: http://localhost:8000/docs
+Health check: http://localhost:8000/health  
+
+#Load Synthetic demo data
+cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\backend
+.\.venv\Scripts\Activate.ps1
+python -m app.database.seed_demo
+
+# sign in with :
+Email: demo@clinnote.example.com
+Password: Demo-ClinNote-2026!
+
+# start the frontend
+cd C:\Users\harsh\Documents\Codex\2026-12-10\files-pasted-by-the-user-project\frontend
+npm install
+npm run dev

@@ -1,0 +1,8 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import { Activity, CalendarDays, FileText, LayoutDashboard, LogOut, Users, Settings, Stethoscope } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+const nav = [["Overview", "/", LayoutDashboard], ["Patients", "/patients", Users], ["Consultations", "/consultations", Stethoscope], ["Clinical reports", "/reports", FileText], ["Settings", "/settings", Settings]]
+export default function AppLayout() {
+ const { doctor, logout } = useAuth()
+ return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brandmark"><Activity size={20}/></div><span>clin<span className="brand-light">note</span></span></div><div className="side-label">WORKSPACE</div><nav>{nav.map(([label,to,Icon])=><NavLink key={to} to={to} end={to==="/"} className={({isActive})=>isActive?'nav-item active':'nav-item'}><Icon size={18}/><span>{label}</span></NavLink>)}</nav><div className="sidebar-bottom"><div className="secure"><span className="secure-dot"/>Local workspace<br/><small>Patient data stays on this server</small></div><button className="profile" onClick={logout}><div className="avatar">{doctor?.name?.[0]||'D'}</div><div className="profile-text"><b>{doctor?.name||'Doctor'}</b><small>Doctor account</small></div><LogOut size={16}/></button></div></aside><main className="main"><header className="topbar"><div className="crumb">ClinNote <span>/</span> Clinical workspace</div><div className="top-right"><span className="live-dot"/> Secure session <div className="top-avatar">{doctor?.name?.[0]||'D'}</div></div></header><div className="page"><Outlet/></div></main></div>
+}

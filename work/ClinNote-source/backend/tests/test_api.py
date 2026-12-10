@@ -1,0 +1,68 @@
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+from app.main import app
+from app.database.session import Base, get_db
+
+test_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+def override_get_db():
+    from sqlalchemy.orm import sessionmaker
+    session = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)()
+    try: yield session
+    finally: session.close()
+
+@pytest.fixture(autouse=True)
+def isolated_database():
+    Base.metadata.drop_all(test_engine)
+    Base.metadata.create_all(test_engine)
+
+app.dependency_overrides[get_db] = override_get_db
+client = TestClient(app)
+
+def account(email):
+    r = client.post("/api/auth/register", json={"name": "Demo Doctor", "email": email, "password": "secure-demo-pass-123"})
+    assert r.status_code == 201
+    return {"Authorization": "Bearer " + r.json()["access_token"]}
+
+def test_auth_patient_ownership_and_report_transitions():
+    h1 = account("doc-one@example.com")
+    h2 = account("doc-two@example.com")
+    p = client.post("/api/patients", headers=h1, json={"full_name": "Synthetic Patient", "date_of_birth": "1990-01-01", "gender": "Female"})
+    assert p.status_code == 201
+    patient_id = p.json()["id"]
+    assert client.get(f"/api/patients/{patient_id}", headers=h2).status_code == 404
+    report = client.post("/api/reports", headers=h1, json={"patient_id": patient_id, "chief_complaint": "Synthetic example"})
+    assert report.status_code == 201
+    report_id = report.json()["id"]
+    updated = client.patch(f"/api/reports/{report_id}", headers=h1, json={"diagnosis": "Pending clinician review"})
+    assert updated.status_code == 200 and updated.json()["chief_complaint"] == "Synthetic example"
+    assert client.post(f"/api/reports/{report_id}/finalise", headers=h1).json()["status"] == "finalised"
+    assert client.patch(f"/api/reports/{report_id}", headers=h1, json={"diagnosis": "change"}).status_code == 409
+    amendment = client.post(f"/api/reports/{report_id}/amend", headers=h1)
+    assert amendment.status_code == 201 and amendment.json()["amended_from_id"] == report_id
+
+def test_invalid_login():
+    assert client.post("/api/auth/login", json={"email": "missing@example.com", "password": "wrong"}).status_code == 401
+
+def test_patient_search_update_and_dashboard_metrics():
+    headers = account("crud-doctor@example.com")
+    created = client.post("/api/patients", headers=headers, json={"full_name": "Avery Sample", "date_of_birth": "1985-06-14", "gender": "Female"})
+    assert created.status_code == 201
+    patient_id = created.json()["id"]
+    assert len(client.get("/api/patients?q=Avery", headers=headers).json()) == 1
+    updated = client.patch(f"/api/patients/{patient_id}", headers=headers, json={"full_name": "Avery Updated", "date_of_birth": "1985-06-14", "gender": "Female", "phone": "555-0100"})
+    assert updated.status_code == 200 and updated.json()["phone"] == "555-0100"
+    dashboard = client.get("/api/dashboard", headers=headers)
+    assert dashboard.status_code == 200 and dashboard.json()["total_patients"] == 1
+
+def test_consultation_notes_transcript_and_completion_lock():
+    headers = account("consult-doctor@example.com")
+    patient = client.post("/api/patients", headers=headers, json={"full_name": "Riley Synthetic", "date_of_birth": "1992-02-02"}).json()
+    consultation = client.post("/api/consultations", headers=headers, json={"patient_id": patient["id"], "notes": "Draft note"})
+    assert consultation.status_code == 201
+    cid = consultation.json()["id"]
+    assert client.put(f"/api/consultations/{cid}/transcript", headers=headers, json={"text": "Manually reviewed transcript"}).status_code == 200
+    assert client.patch(f"/api/consultations/{cid}", headers=headers, json={"status": "completed"}).status_code == 200
+    assert client.patch(f"/api/consultations/{cid}", headers=headers, json={"notes": "Late edit"}).status_code == 409
