@@ -1,0 +1,552 @@
+.dashboard-page {
+  display: grid;
+  gap: 16px;
+}
+
+.dashboard-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 2px;
+}
+
+.dashboard-heading h1 {
+  margin: 0;
+  color: var(--ink);
+  font: 700 25px Manrope, sans-serif;
+  letter-spacing: -0.65px;
+}
+
+.dashboard-heading p {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.dashboard-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.dashboard-date {
+  color: #74878d;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dash-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.dash-summary-card {
+  position: relative;
+  display: flex;
+  min-height: 120px;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 17px 17px 14px;
+}
+
+.dash-summary-icon {
+  position: absolute;
+  top: 14px;
+  right: 15px;
+  display: grid;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.dash-summary-icon.teal {
+  color: #258f82;
+  background: #e4f4f1;
+}
+
+.dash-summary-icon.blue {
+  color: #4f8ac3;
+  background: #e7f1fb;
+}
+
+.dash-summary-icon.amber {
+  color: #c4802b;
+  background: #fff1dc;
+}
+
+.dash-summary-icon.green {
+  color: #4b9b6b;
+  background: #e6f4eb;
+}
+
+.dash-summary-label {
+  margin-bottom: 11px;
+  color: #7b8b91;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.75px;
+  text-transform: uppercase;
+}
+
+.dash-summary-value {
+  color: #1c3049;
+  font: 700 25px Manrope, sans-serif;
+  line-height: 1;
+}
+
+.dash-summary-note {
+  margin-top: 9px;
+  color: #819198;
+  font-size: 10px;
+}
+
+.dashboard-appointments,
+.recent-patients-panel,
+.income-panel {
+  overflow: hidden;
+}
+
+.dash-panel-heading {
+  display: flex;
+  min-height: 49px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px 15px;
+  border-bottom: 1px solid #e8eeee;
+}
+
+.dash-panel-heading h2 {
+  margin: 0;
+  color: #314955;
+  font: 700 12px Manrope, sans-serif;
+}
+
+.dash-panel-heading p {
+  margin: 4px 0 0;
+  font-size: 9px;
+}
+
+.appointment-legend {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.legend-pill i,
+.appointment-chip-time i,
+.income-key i {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.legend-pill.completed {
+  color: #238a7d;
+  background: #e4f5f2;
+}
+
+.legend-pill.completed i,
+.appointment-chip.completed .appointment-chip-time i,
+.income-key.completed i {
+  background: #159d8d;
+}
+
+.legend-pill.pending {
+  color: #b77822;
+  background: #fff3df;
+}
+
+.legend-pill.pending i,
+.appointment-chip.pending .appointment-chip-time i,
+.income-key.pending i {
+  background: #f29a12;
+}
+
+.appointment-timeline-scroll {
+  overflow-x: auto;
+  padding: 0 13px 10px;
+}
+
+.appointment-timeline {
+  position: relative;
+  min-width: 1080px;
+  height: 206px;
+}
+
+.timeline-hours {
+  position: absolute;
+  top: 14px;
+  right: 0;
+  left: 0;
+  height: 14px;
+}
+
+.timeline-hours span {
+  position: absolute;
+  color: #839098;
+  font-size: 8px;
+  transform: translateX(-50%);
+}
+
+.timeline-hours span:first-child {
+  transform: none;
+}
+
+.timeline-hours .hour-edge {
+  transform: translateX(-100%);
+}
+
+.timeline-grid {
+  position: absolute;
+  top: 35px;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  border-bottom: 1px solid #e9eeee;
+  background: #fff;
+}
+
+.timeline-grid i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #edf1f1;
+}
+
+.timeline-grid .timeline-end-line {
+  right: 0;
+  left: auto !important;
+}
+
+.appointment-chip {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  width: 122px;
+  height: 35px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+  padding: 4px 7px;
+  border: 1px solid;
+  border-radius: 6px;
+  text-decoration: none;
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+
+.appointment-chip:hover {
+  z-index: 2;
+  box-shadow: 0 3px 9px #16373e20;
+  transform: translateY(-1px);
+}
+
+.appointment-chip.completed {
+  color: #197c72;
+  border-color: #9de2d8;
+  background: #e6f7f4;
+}
+
+.appointment-chip.pending {
+  color: #9b681d;
+  border-color: #ffd58a;
+  background: #fff7e7;
+}
+
+.appointment-chip-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.appointment-chip-name {
+  overflow: hidden;
+  color: #536a73;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-empty {
+  display: grid;
+  min-height: 140px;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  color: #789098;
+  text-align: center;
+}
+
+.dashboard-empty svg {
+  color: #4e9a8b;
+}
+
+.dashboard-empty b {
+  color: #425b63;
+  font-size: 11px;
+}
+
+.dashboard-empty span {
+  font-size: 10px;
+}
+
+.dashboard-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(300px, 0.95fr);
+  gap: 13px;
+  align-items: stretch;
+}
+
+.recent-patients-scroll {
+  overflow-x: auto;
+}
+
+.recent-patients-table {
+  min-width: 620px;
+}
+
+.recent-patients-table th {
+  padding: 10px 12px;
+  font-size: 8px;
+}
+
+.recent-patients-table td {
+  padding: 9px 12px;
+  font-size: 9px;
+}
+
+.recent-patient-link {
+  color: #304c59;
+  font-size: 9px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.recent-patient-link:hover {
+  color: #258c82;
+}
+
+.recent-updated {
+  color: #809098;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.recent-empty {
+  color: #84949a;
+  text-align: center;
+}
+
+.income-heading-icon {
+  color: #779098;
+}
+
+.income-content {
+  display: flex;
+  min-height: 174px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 3vw, 30px);
+  padding: 17px 15px 8px;
+}
+
+.income-donut {
+  display: grid;
+  width: 124px;
+  height: 124px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(
+    #159d8d 0 var(--completed-share),
+    #f6a20c var(--completed-share) 100%
+  );
+}
+
+.income-donut > div {
+  display: grid;
+  width: 88px;
+  height: 88px;
+  place-content: center;
+  gap: 4px;
+  border-radius: 50%;
+  background: white;
+  text-align: center;
+}
+
+.income-donut span {
+  color: #809097;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.income-donut strong {
+  color: #253b50;
+  font: 700 14px Manrope, sans-serif;
+}
+
+.income-breakdown {
+  display: grid;
+  min-width: 120px;
+  gap: 14px;
+}
+
+.income-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.income-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #66787e;
+  font-size: 9px;
+}
+
+.income-row strong {
+  color: #394e5d;
+  font-size: 10px;
+}
+
+.income-row small {
+  grid-column: 1 / -1;
+  color: #8c999d;
+  font-size: 8px;
+}
+
+.income-disclaimer {
+  margin: 0 14px 13px;
+  padding-top: 9px;
+  border-top: 1px solid #edf1f1;
+  color: #859398;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.dashboard-footer-links {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.dashboard-footer-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #6d858b;
+  font-size: 9px;
+  text-decoration: none;
+}
+
+.dashboard-footer-links a:hover {
+  color: #258c82;
+}
+
+@media (max-width: 1100px) {
+  .dash-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-lower-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .dashboard-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-heading-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dash-summary-grid {
+    gap: 9px;
+  }
+
+  .dash-summary-card {
+    min-height: 112px;
+    padding: 14px 12px;
+  }
+
+  .dash-summary-icon {
+    top: 11px;
+    right: 11px;
+    width: 26px;
+    height: 26px;
+  }
+
+  .dash-summary-label {
+    max-width: calc(100% - 25px);
+    font-size: 8px;
+  }
+
+  .dash-summary-value {
+    font-size: 22px;
+  }
+
+  .dash-summary-note {
+    max-width: 130px;
+    font-size: 8px;
+  }
+
+  .dash-panel-heading {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .appointment-legend {
+    gap: 4px;
+  }
+
+  .legend-pill {
+    padding: 4px 6px;
+    font-size: 8px;
+  }
+
+  .income-content {
+    gap: 14px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .income-donut {
+    width: 106px;
+    height: 106px;
+  }
+
+  .income-donut > div {
+    width: 76px;
+    height: 76px;
+  }
+
+  .income-donut strong {
+    font-size: 12px;
+  }
+}
