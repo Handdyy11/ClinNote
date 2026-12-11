@@ -125,3 +125,23 @@
   color: #347e75;
   font-size: 11px;
 }
+
+.mask-preview {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.mask-result {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px dashed #9cc7be;
+  border-radius: 8px;
+  font-size: 10px;
+}
+
+.mask-result p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

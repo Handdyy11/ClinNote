@@ -118,7 +118,7 @@ export default function PatientSummary({ patientId, data }) {
 
   return (
     <div className="patient-summary-content">
-      <div className="local-ai-banner"><Sparkles size={16} /> Generated on this computer by Ollama · Verify against source records.</div>
+      <div className="local-ai-banner"><Sparkles size={16} /> Generated on this computer by Ollama, with personal details masked · Verify against source records.</div>
       <RecordedFacts data={data}>
 
       {busy && (

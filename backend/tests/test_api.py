@@ -312,3 +312,74 @@ def test_uploaded_reports_are_private_and_feed_the_draft(monkeypatch, tmp_path):
     assert client.delete(f"/api/documents/{document}", headers=owner).status_code == 204
     assert not list(tmp_path.iterdir())
 
+
+def test_no_identifier_reaches_the_model(monkeypatch):
+    from app.api import clinical_ai
+
+    sent = []
+    blank = {field: "" for field in ("chief_complaint", "history_present_illness", "medical_history", "clinical_findings",
+                                     "diagnosis", "medications", "treatment_plan", "advice", "follow_up")}
+
+    def fake_generate(prompt, *, json_mode=False, schema=None):
+        sent.append(prompt)
+        return json.dumps({"overview": "[PATIENT] is stable.", "conditions": [], "timeline": [], "observations": []})
+
+    def fake_chat(messages, **_):
+        sent.append(json.dumps(messages))
+        return json.dumps({**blank, "advice": "Call [PHONE_1] if unwell."})
+
+    def fake_stream(messages):
+        sent.append(json.dumps(messages))
+        return iter(["Seen: [PAT", "IENT]."])
+
+    monkeypatch.setattr(clinical_ai.llm, "generate", fake_generate)
+    monkeypatch.setattr(clinical_ai.llm, "chat", fake_chat)
+    monkeypatch.setattr(clinical_ai.llm, "chat_stream", fake_stream)
+    owner = account("mask-owner@example.com")
+    patient = client.post("/api/patients", headers=owner, json={
+        "full_name": "Ishani Deshpande", "date_of_birth": "1981-07-14", "phone": "+91 98220 11223",
+        "email": "ishani.d@example.com", "emergency_contact": "Rahul Deshpande, 99887 76655",
+    }).json()
+    secrets = ("Ishani", "Deshpande", "98220", "ishani.d@", "99887", "Rahul", "1981-07-14", patient["patient_code"], "4321 8765 2109")
+    words = "Ishani said her number is 9822011223, mail ishani.d@example.com, Aadhaar 4321 8765 2109. Rahul Deshpande came too."
+    client.post("/api/reports", headers=owner, json={"patient_id": patient["id"], "history_present_illness": words})
+    pid = patient["id"]
+
+    summary = client.post(f"/api/ai/patients/{pid}/summary", headers=owner).json()
+    assert summary["summary"]["overview"] == "Ishani Deshpande is stable."
+    chat = client.post(f"/api/ai/patients/{pid}/assistant", headers=owner,
+                       json={"question": "What is Ishani's number 98220 11223?",
+                             "history": [{"question": "Who came?", "answer": "Rahul Deshpande."}]})
+    assert chat.text == "Seen: Ishani Deshpande."
+    draft = client.post("/api/ai/reports/draft", headers=owner, json={"patient_id": pid, "transcript": words}).json()
+    assert draft["masked"] >= 4 and "[PHONE_1]" not in draft["advice"]
+    preview = client.post("/api/ai/redact", headers=owner, json={"patient_id": pid, "text": words}).json()
+
+    assert len(sent) == 3
+    for text in [*sent, preview["masked"]]:
+        assert not [secret for secret in secrets if secret in text]
+    other = account("mask-other@example.com")
+    assert client.post("/api/ai/redact", headers=other, json={"patient_id": pid, "text": words}).status_code == 404
+    assert client.get(f"/api/ai/patients/{pid}/suggested-questions", headers=other).status_code == 404
+    assert client.get(f"/api/ai/patients/{pid}/suggested-questions", headers=owner).json()["questions"][0] == "Summarise patient history"
+
+
+def test_nothing_is_sent_when_masking_is_unavailable(monkeypatch):
+    from app.ai import presidio_service
+    from app.api import clinical_ai
+
+    def broken():
+        raise presidio_service.RedactionUnavailable("masking unavailable")
+
+    sent = []
+    monkeypatch.setattr(presidio_service, "_analyzer", broken)
+    for name in ("generate", "chat", "chat_stream"):
+        monkeypatch.setattr(clinical_ai.llm, name, lambda *a, **k: sent.append(1))
+    owner = account("mask-broken@example.com")
+    pid = client.post("/api/patients", headers=owner, json={"full_name": "Fail Closed", "date_of_birth": "1980-01-01"}).json()["id"]
+    client.post("/api/reports", headers=owner, json={"patient_id": pid, "diagnosis": "Synthetic"})
+    assert client.post(f"/api/ai/patients/{pid}/summary", headers=owner).status_code == 503
+    assert client.post(f"/api/ai/patients/{pid}/assistant", headers=owner, json={"question": "Allergies?"}).status_code == 503
+    assert client.post("/api/ai/reports/draft", headers=owner, json={"patient_id": pid, "transcript": "Hello."}).status_code == 503
+    assert not sent
+

@@ -186,7 +186,7 @@ export function PatientWorkspace() {
       setReportForm(Object.fromEntries(reportFields.map(([key]) => [key, result.data[key] || ''])))
       setDraftWarnings(result.data.warnings || [])
       const used = result.data.report_sources || []
-      setNotice(`Report filled from the transcript${used.length ? ` and ${used.length} uploaded report(s)` : ''}. Check and edit every field, then save.`)
+      setNotice(`Report filled from the transcript${used.length ? ` and ${used.length} uploaded report(s)` : ''}. ${result.data.masked ? `${result.data.masked} personal detail(s) were masked from the AI. ` : ''}Check and edit every field, then save.`)
     } catch (e) {
       setError(e.response?.data?.detail || 'Could not generate a local AI draft.')
     }
@@ -440,6 +440,7 @@ export function PatientWorkspace() {
             <div hidden={tab !== 'transcript'}>
               <VisitTranscription
                 key={patient.id}
+                patientId={patient.id}
                 consultations={data.consultations}
                 consultationId={consultationId}
                 onSelectConsultation={(value) => {
@@ -513,7 +514,7 @@ export function PatientWorkspace() {
         </section>
       </main>
 
-      <ClinicalAssistant key={patient.id} patientId={patient.id} patientName={patient.full_name} />
+      <ClinicalAssistant key={patient.id} patientId={patient.id} patientName={patient.full_name} record={data} />
     </div>
   )
 }

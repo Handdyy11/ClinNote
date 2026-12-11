@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Send, Square, Trash2 } from 'lucide-react'
 import api from '../services/api'
 
-const SUGGESTIONS = [
-  'Summarise patient history',
-  'What medications were prescribed previously?',
-  'Are there any recorded allergies?',
-  'Which advised tests are still pending?',
-]
+const DEFAULT_SUGGESTIONS = ['Summarise patient history', 'Are there any recorded allergies?']
 
 // With a text response type, API errors arrive as a JSON string.
 function errorDetail(error) {
@@ -19,7 +14,8 @@ function errorDetail(error) {
   return 'Could not reach the local clinical assistant.'
 }
 
-export default function ClinicalAssistant({ patientId, patientName }) {
+export default function ClinicalAssistant({ patientId, patientName, record }) {
+  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS)
   const [messages, setMessages] = useState([])
   const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,6 +23,14 @@ export default function ClinicalAssistant({ patientId, patientName }) {
   const list = useRef(null)
 
   useEffect(() => () => abort.current?.abort(), [])
+  // Suggested questions follow the record, so they are fetched again when it is reloaded.
+  useEffect(() => {
+    let active = true
+    api.get(`/ai/patients/${patientId}/suggested-questions`)
+      .then((response) => { if (active && response.data.questions?.length) setSuggestions(response.data.questions) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [patientId, record])
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [messages])
@@ -89,7 +93,7 @@ export default function ClinicalAssistant({ patientId, patientName }) {
       </div>
       <div className="patient-assistant-footer">
         <div className="assistant-suggestions">
-          {SUGGESTIONS.map((suggestion) => (
+          {suggestions.map((suggestion) => (
             <button type="button" key={suggestion} disabled={busy} onClick={() => ask(suggestion)}>{suggestion}</button>
           ))}
         </div>

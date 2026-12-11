@@ -7,8 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.ai.clinical_assistant import build_messages
+from app.ai.clinical_assistant import build_messages, trend_answer
 from app.ai.llm_service import LocalAIUnavailable, LocalLLMService
+from app.ai.presidio_service import REDACTION_VERSION, RedactionUnavailable, Redactor
+from app.ai.suggestions import suggest_questions
 from app.ai.patient_summary import SummaryContent, build_record, generate_summary, has_enough_to_summarise, record_hash, unverified_figures
 from app.ai.report_generator import ReportGenerator, draft_warnings
 from app.core.config import settings
@@ -45,10 +47,46 @@ class ReportDraftIn(BaseModel):
 def call_local_ai(action):
     try:
         return action()
-    except LocalAIUnavailable as exc:
+    except (LocalAIUnavailable, RedactionUnavailable) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def redactor_for(patient, doctor) -> Redactor:
+    """Every piece of patient text goes through one of these before it reaches the model."""
+    terms = [m.name for m in patient.medications] + [a.substance for a in patient.allergies]
+    terms += [h.title for h in patient.histories] + [r.diagnosis for r in patient.reports if r.diagnosis]
+    return Redactor(patient, doctor, terms)
+
+
+def masked_summary(redactor: Redactor, record_text: str) -> SummaryContent:
+    content = generate_summary(llm, redactor.mask(record_text))
+    content.overview = redactor.restore(content.overview)
+    content.observations = [redactor.restore(item) for item in content.observations]
+    for item in content.conditions:
+        item.name, item.status = redactor.restore(item.name), redactor.restore(item.status)
+    for item in content.timeline:
+        item.event = redactor.restore(item.event)
+    return content
+
+
+class RedactIn(BaseModel):
+    patient_id: int
+    text: str = Field(min_length=1, max_length=50000)
+
+
+@router.post("/redact")
+def preview_redaction(data: RedactIn, doctor: Doctor = Depends(current_doctor), db: Session = Depends(get_db)):
+    """What the model would be given in place of this text."""
+    redactor = redactor_for(owned_patient(db, doctor.id, data.patient_id), doctor)
+    masked = call_local_ai(lambda: redactor.mask(data.text))
+    return {"masked": masked, "count": redactor.count}
+
+
+@router.get("/patients/{patient_id}/suggested-questions")
+def suggested_questions(patient_id: int, doctor: Doctor = Depends(current_doctor), db: Session = Depends(get_db)):
+    return {"questions": suggest_questions(owned_patient(db, doctor.id, patient_id), date.today())}
 
 
 @router.post("/patients/{patient_id}/summary")
@@ -63,11 +101,12 @@ def summarize_patient(
     if not has_enough_to_summarise(patient):
         return {"summary": None, "sources": sources, "source": "local_ollama"}
 
-    digest = record_hash(record_text, settings.ollama_model)
+    digest = record_hash(record_text, f"{settings.ollama_model}/mask{REDACTION_VERSION}")
     with summary_locks[patient.id]:
         cached = db.get(PatientSummary, patient.id, populate_existing=True)
         if refresh or not cached or cached.record_hash != digest:
-            content = call_local_ai(lambda: generate_summary(llm, record_text))
+            redactor = redactor_for(patient, doctor)
+            content = call_local_ai(lambda: masked_summary(redactor, record_text))
             if not cached:
                 cached = PatientSummary(patient_id=patient.id)
                 db.add(cached)
@@ -100,9 +139,19 @@ def ask_patient_assistant(
     db: Session = Depends(get_db),
 ):
     patient = owned_patient(db, doctor.id, patient_id)
+    if computed := trend_answer(patient, data.question):
+        record(db, doctor.id, "patient.ai_question_asked", "patient", patient.id)
+        db.commit()
+        return StreamingResponse(iter([computed]), media_type="text/plain; charset=utf-8")
     history = [(turn.question, turn.answer) for turn in data.history]
     messages = build_messages(patient, history, data.question, date.today())
-    answer = call_local_ai(lambda: llm.chat_stream(messages))
+    redactor = redactor_for(patient, doctor)
+
+    def ask():
+        masked = [{**message, "content": redactor.mask(message["content"])} for message in messages]
+        return redactor.restore_stream(llm.chat_stream(masked))
+
+    answer = call_local_ai(ask)
     record(db, doctor.id, "patient.ai_question_asked", "patient", patient.id)
     db.commit()
     return StreamingResponse(answer, media_type="text/plain; charset=utf-8")
@@ -125,7 +174,10 @@ def generate_report_draft(
             raise HTTPException(404, "Consultation not found for this patient")
     allergens = [item.substance for item in patient.allergies]
     known_names = ", ".join([item.name for item in patient.medications] + allergens)
-    draft = call_local_ai(lambda: report_generator.generate(data.transcript, known_names))
+    redactor = redactor_for(patient, doctor)
+    draft = call_local_ai(lambda: report_generator.generate(redactor.mask(data.transcript), known_names))
+    for name, value in draft.model_dump().items():
+        setattr(draft, name, redactor.restore(value))
     record(db, doctor.id, "report.ai_draft_generated", "patient", patient.id)
     db.commit()
     # Checked against the transcript before report results, which come from files, are added.
@@ -133,4 +185,4 @@ def generate_report_draft(
     from_reports, sources = draft_findings(patient)
     if from_reports:
         draft.clinical_findings = f"{draft.clinical_findings}\n{from_reports}".strip()
-    return {**draft.model_dump(), "warnings": warnings, "report_sources": sources}
+    return {**draft.model_dump(), "warnings": warnings, "report_sources": sources, "masked": redactor.count}

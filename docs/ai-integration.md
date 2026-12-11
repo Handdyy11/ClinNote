@@ -65,8 +65,24 @@ Lab, imaging, prescription and other reports can be uploaded on the patient page
 - OCR can misread a photo, so the doctor should open the original before relying on a value. Handwriting is not read reliably.
 - Synthetic samples are in `outputs/sample-reports`.
 
+## Personal-detail masking
+
+Every text sent to Ollama (summary, chat question and history, report draft) is masked first, on this computer:
+
+1. details already on file: the patient's name, patient ID, phone, email, date of birth and emergency contact, and the doctor's name, clinic and registration number;
+2. fixed rules: phone numbers, email, links, Aadhaar, PAN, ABHA, record numbers, labelled names and addresses, PIN codes;
+3. Microsoft Presidio with the spaCy model `en_core_web_md` for other people's names and places.
+
+The model sees placeholders such as `[PATIENT]` or `[PHONE_1]`, which are swapped back in its answer. The mapping is kept in memory for one request and is not stored or logged. If masking cannot load, nothing is sent to the model.
+
+Limits: automatic detection can miss an unusual name or an address written without a label. The stored record keeps the original text. “Preview what the AI sees” on the Transcript tab shows the masked version.
+
+## Suggested questions
+
+The chat suggests questions from the patient's own record (abnormal uploaded results, allergies, readings with a trend, the last advice, medicines, appointments). They are built by code, not by the model. Questions about how blood pressure, HbA1c, fasting glucose or weight changed are also answered straight from the record, so no value is dropped or misread.
+
 ## Data handling notes
 
 - Recordings are deleted after successful transcription unless KEEP_AUDIO=true.
 - Transcripts, AI output, and reports are stored in the local SQLite database. Audit events record actions, not clinical text.
-- No PII redaction is active in this prototype. Do not use real patient information or expose the development API publicly.
+- Personal details are masked before any model call (see below). The database and uploaded files are not encrypted. Do not use real patient information or expose the development API publicly.

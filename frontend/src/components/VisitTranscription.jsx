@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileAudio2, Mic, Save, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
+import { EyeOff, FileAudio2, Mic, Save, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
+import api from '../services/api'
 import './VisitTranscription.css'
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -63,7 +64,44 @@ function useRecorder(onComplete, onRecordingChange) {
   return { recording, seconds, error, start, stop }
 }
 
+// Shows the doctor exactly what the AI is given in place of the transcript.
+function MaskPreview({ patientId, text }) {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => { setResult(null); setError('') }, [text])
+
+  async function preview() {
+    setBusy(true)
+    setError('')
+    try {
+      setResult((await api.post('/ai/redact', { patient_id: patientId, text })).data)
+    } catch (e) {
+      setError(e.response?.data?.detail || 'Could not mask this transcript.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mask-preview">
+      <button type="button" className="btn secondary small" disabled={busy || !text.trim()} onClick={result ? () => setResult(null) : preview}>
+        <EyeOff size={14} /> {busy ? 'Masking…' : result ? 'Hide masked text' : 'Preview what the AI sees'}
+      </button>
+      {error && <div className="error-box">{error}</div>}
+      {result && (
+        <div className="mask-result">
+          <b>{result.count} personal detail(s) masked</b>
+          <p>{result.masked}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function VisitTranscription({
+  patientId,
   consultations,
   consultationId,
   onSelectConsultation,
@@ -158,8 +196,9 @@ export default function VisitTranscription({
           Save transcript
         </button>
       </div>
+      <MaskPreview patientId={patientId} text={transcript} />
       <p className="local-ai-caption">
-        <ShieldCheck size={13} /> Audio stays on this computer: Faster-Whisper transcribes it offline and the recording is then deleted.
+        <ShieldCheck size={13} /> Audio stays on this computer: Faster-Whisper transcribes it offline and the recording is then deleted. Personal details are masked before Ollama reads the text.
       </p>
     </div>
   )
