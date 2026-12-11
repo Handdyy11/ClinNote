@@ -20,6 +20,18 @@ LAST_NAMES = (
     "Joshi", "Kulkarni", "Reddy", "Chavan", "Malhotra", "Bose", "Khan",
     "Pillai", "Menon", "Shah", "Verma", "Das",
 )
+
+def demo_name(index: int) -> tuple[str, str]:
+    """First and last name for the nth generated patient; surnames are spread out so none repeats in a row."""
+    return FIRST_NAMES[index % len(FIRST_NAMES)], LAST_NAMES[(index * 7 + index // len(FIRST_NAMES)) % len(LAST_NAMES)]
+
+
+# Clock times are deliberately uneven, as a real clinic day is: some visits run long, some are short.
+TODAY_TIMES = ("09:00", "09:25", "09:40", "10:15", "10:35", "11:20", "11:45", "12:10", "12:50",
+               "14:15", "14:30", "15:10", "15:45", "16:05", "16:40", "17:15", "17:30", "18:05")
+LATER_TIMES = (("09:15", "10:00", "10:20", "11:35", "14:25", "15:10"), ("09:30", "10:45", "11:10", "11:55", "14:00", "16:20"))
+RECENT_VISIT_MINUTES_AGO = (12, 31, 38, 74, 95, 133, 150, 205, 262, 310, 372, 441, 515, 604)
+
 CONDITIONS = (
     "Seasonal allergic rhinitis", "Essential hypertension", "Type 2 diabetes",
     "Mild asthma", "Migraine", "Iron deficiency", "Acid reflux",
@@ -84,8 +96,7 @@ try:
             continue
 
         index = candidate_code - 4
-        first_name = FIRST_NAMES[index % len(FIRST_NAMES)]
-        last_name = LAST_NAMES[(index // len(FIRST_NAMES)) % len(LAST_NAMES)]
+        first_name, last_name = demo_name(index)
         condition = CONDITIONS[index % len(CONDITIONS)]
         patient = Patient(
             doctor_id=doctor.id,
@@ -167,7 +178,7 @@ try:
         if patient.id in consultations_for:
             continue
         if 3 <= index < 17:
-            consulted_at = now - timedelta(minutes=20 * (index - 2))
+            consulted_at = now - timedelta(minutes=RECENT_VISIT_MINUTES_AGO[index - 3])
             status = "completed"
         elif 17 <= index < 41:
             consulted_at = now - timedelta(days=1 + (index - 17) % 6)
@@ -191,44 +202,43 @@ try:
             )
         )
 
-    appointments_by_patient = {}
-    for appointment in db.query(Appointment).filter_by(doctor_id=doctor.id).all():
-        appointments_by_patient.setdefault(appointment.patient_id, set()).add(
-            appointment.starts_at.date()
+    def demo_appointment(patient, reason):
+        """The generated appointment of this kind for the patient, made when missing."""
+        found = (
+            db.query(Appointment)
+            .filter(Appointment.doctor_id == doctor.id, Appointment.patient_id == patient.id, Appointment.reason.like(f"{reason}%"))
+            .first()
         )
+        if not found:
+            found = Appointment(patient_id=patient.id, doctor_id=doctor.id, reason=f"{reason} · synthetic demo", starts_at=now)
+            db.add(found)
+        return found
 
-    today_slots = patients[3:21]
-    for index, patient in enumerate(today_slots):
-        starts_at = datetime.combine(today, time(8, 30)) + timedelta(minutes=30 * index)
-        patient_dates = appointments_by_patient.setdefault(patient.id, set())
-        if starts_at.date() not in patient_dates:
-            status = "completed" if starts_at < now else "scheduled"
-            db.add(
-                Appointment(
-                    patient_id=patient.id,
-                    doctor_id=doctor.id,
-                    starts_at=starts_at,
-                    reason="Routine follow-up · synthetic demo",
-                    status=status,
-                )
-            )
-            patient_dates.add(starts_at.date())
+    def at(day, clock):
+        return datetime.combine(day, time.fromisoformat(clock))
+
+    # Run again on any day to move the demo schedule to that day.
+    for index, patient in enumerate(patients[3:21]):
+        appointment = demo_appointment(patient, "Routine follow-up")
+        appointment.starts_at = at(today, TODAY_TIMES[index])
+        appointment.status = "completed" if appointment.starts_at < now else "scheduled"
 
     for index, patient in enumerate(patients[21:33]):
-        day_offset = 1 + index // 6
-        starts_at = datetime.combine(today + timedelta(days=day_offset), time(9 + index % 6))
-        patient_dates = appointments_by_patient.setdefault(patient.id, set())
-        if starts_at.date() not in patient_dates:
-            db.add(
-                Appointment(
-                    patient_id=patient.id,
-                    doctor_id=doctor.id,
-                    starts_at=starts_at,
-                    reason="Follow-up visit · synthetic demo",
-                    status="scheduled",
-                )
-            )
-            patient_dates.add(starts_at.date())
+        appointment = demo_appointment(patient, "Follow-up visit")
+        appointment.starts_at = at(today + timedelta(days=1 + index // 6), LATER_TIMES[index // 6][index % 6])
+        appointment.status = "scheduled"
+
+    # Earlier seeds gave every generated patient the same surname run; rename only names still in that old pattern.
+    for index, patient in enumerate(patients[3:], start=0):
+        old_first, old_last = FIRST_NAMES[index % len(FIRST_NAMES)], LAST_NAMES[(index // len(FIRST_NAMES)) % len(LAST_NAMES)]
+        if patient.patient_code == f"CN-DEMO{index + 4:03d}" and patient.full_name == f"{old_first} {old_last}":
+            patient.full_name = " ".join(demo_name(index))
+
+    # The latest visits shown on the dashboard happened at uneven gaps, counted back from now.
+    for index, patient in enumerate(patients[3:17]):
+        for visit in patient.consultations:
+            if visit.notes == "Synthetic demo visit for interface testing." and visit.status == "completed":
+                visit.consulted_at = now - timedelta(minutes=RECENT_VISIT_MINUTES_AGO[index])
 
     db.commit()
     print(

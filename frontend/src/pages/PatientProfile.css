@@ -696,3 +696,29 @@ button.condition-record {
   display: block;
   font-weight: 400;
 }
+
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2c877b;
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.source-link:hover {
+  color: #1d706a;
+}
+
+.source-link.source-value {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}

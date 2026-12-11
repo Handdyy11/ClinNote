@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertTriangle, ExternalLink, RefreshCw, Sparkles } from 'lucide-react'
 import api from '../services/api'
+import { openDocumentFile } from './PatientDocuments'
 
 const formatDate = (value) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -11,9 +12,43 @@ const READINGS = [
   ['Weight', /\bweight\s*:?\s*(\d+(?:\.\d+)?)\s*kg/i, ' kg'],
 ]
 
+// The report behind a dated statement. A signed report is dated by its visit, as the AI reads it.
+const dayOf = (value) => String(value || '').slice(0, 10)
+
+function reportDay(report, data) {
+  const visit = data.consultations.find((item) => item.id === report.consultation_id)
+  return dayOf(visit?.consulted_at || report.created_at)
+}
+
+function sourcesOn(day, data, onOpenReport) {
+  const superseded = new Set(data.reports.filter((item) => item.status === 'finalised').map((item) => item.amended_from_id))
+  return [
+    ...data.reports
+      .filter((item) => !superseded.has(item.id) && reportDay(item, data) === day)
+      .map((item) => ({ key: `report-${item.id}`, label: 'Clinical report', open: () => onOpenReport(item) })),
+    ...data.documents
+      .filter((item) => item.report_date === day)
+      .map((item) => ({ key: `document-${item.id}`, label: item.category, open: () => openDocumentFile(item) })),
+  ]
+}
+
+function SourceLink({ source, label }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <button
+      type="button"
+      className="source-link"
+      title={failed ? 'Could not open this report' : `Open the source: ${source.label}`}
+      onClick={() => Promise.resolve(source.open()).then(() => setFailed(false), () => setFailed(true))}
+    >
+      <ExternalLink size={10} /> {failed ? 'Could not open' : (label || source.label)}
+    </button>
+  )
+}
+
 // Allergies, medications, readings and the last plan come straight from the record (not the model),
 // so they appear immediately and cannot be dropped or altered by the AI.
-function RecordedFacts({ data, children }) {
+function RecordedFacts({ data, onOpenReport, children }) {
   const medications = data.medications.filter((item) => item.active)
   // Newest first; only the reports that have something to point out.
   const reportResults = data.documents.filter((item) => item.abnormal.length || item.impression).slice(0, 3)
@@ -45,6 +80,7 @@ function RecordedFacts({ data, children }) {
           {reportResults.map((item) => (
             <span key={item.id}>
               <strong>{item.category} · {formatDate(`${item.report_date}T00:00:00`)}</strong>
+              <SourceLink source={{ label: item.category, open: () => openDocumentFile(item) }} label="Open report" />
               {item.abnormal.map((line) => <span key={line} className="summary-result">{line}</span>)}
               {item.impression && <span className="summary-result">Impression: {item.impression}</span>}
             </span>
@@ -65,7 +101,15 @@ function RecordedFacts({ data, children }) {
             <span key={trend.label}>
               <strong>{trend.label}</strong>{' '}
               {trend.values.map((item, index) => (
-                <span key={item.id} title={formatDate(item.date)}>{index > 0 && ' → '}{item.value}{trend.unit}</span>
+                <span key={item.id} title={formatDate(item.date)}>
+                  {index > 0 && ' → '}
+                  <button
+                    type="button"
+                    className="source-link source-value"
+                    title={`Open the signed report of ${formatDate(item.date)}`}
+                    onClick={() => onOpenReport(lastSigned.find((report) => report.id === item.id))}
+                  >{item.value}{trend.unit}</button>
+                </span>
               ))}
             </span>
           ))}
@@ -73,7 +117,10 @@ function RecordedFacts({ data, children }) {
       )}
       {latest && (latest.treatment_plan || latest.follow_up) && (
         <div className="summary-block">
-          <b>Plan from last signed report · {formatDate(latest.created_at)}</b>
+          <b>
+            Plan from last signed report · {formatDate(latest.created_at)}{' '}
+            <SourceLink source={{ label: 'Signed report', open: () => onOpenReport(latest) }} label="Open report" />
+          </b>
           {latest.treatment_plan && <span>{latest.treatment_plan}</span>}
           {latest.follow_up && <span><em>Follow-up:</em> {latest.follow_up}</span>}
         </div>
@@ -82,7 +129,7 @@ function RecordedFacts({ data, children }) {
   )
 }
 
-export default function PatientSummary({ patientId, data }) {
+export default function PatientSummary({ patientId, data, onOpenReport }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
@@ -119,7 +166,7 @@ export default function PatientSummary({ patientId, data }) {
   return (
     <div className="patient-summary-content">
       <div className="local-ai-banner"><Sparkles size={16} /> Generated on this computer by Ollama, with personal details masked · Verify against source records.</div>
-      <RecordedFacts data={data}>
+      <RecordedFacts data={data} onOpenReport={onOpenReport}>
 
       {busy && (
         <div className="summary-progress" role="status">
@@ -173,7 +220,12 @@ export default function PatientSummary({ patientId, data }) {
           {summary.timeline.length > 0 && (
             <div className="summary-block">
               <b>Key events</b>
-              {summary.timeline.map((item) => <span key={`${item.date}-${item.event}`}><strong>{formatDate(item.date)}</strong> — {item.event}</span>)}
+              {summary.timeline.map((item) => (
+                <span key={`${item.date}-${item.event}`}>
+                  <strong>{formatDate(item.date)}</strong> — {item.event}
+                  {sourcesOn(dayOf(item.date), data, onOpenReport).map((source) => <SourceLink key={source.key} source={source} />)}
+                </span>
+              ))}
             </div>
           )}
           <div className="summary-footer">

@@ -14,6 +14,19 @@ export function findingsText(item) {
   ].filter(Boolean).join(' | ')
 }
 
+// The file needs the sign-in token, so it is fetched here rather than linked to.
+export async function openDocumentFile(item) {
+  const response = await api.get(`/documents/${item.id}/file`, { responseType: 'blob' })
+  const url = URL.createObjectURL(response.data)
+  const link = document.createElement('a')
+  link.href = url
+  // PDFs, photos and text open in a new tab; Word files have to be downloaded.
+  if (/\.docx$/i.test(item.title)) link.download = item.title
+  else link.target = '_blank'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
 export default function PatientDocuments({ patientId, documents, onChange, onAddToReport, canAdd }) {
   const [category, setCategory] = useState(CATEGORIES[0])
   const [date, setDate] = useState(today)
@@ -38,19 +51,10 @@ export default function PatientDocuments({ patientId, documents, onChange, onAdd
     }
   }
 
-  // The file needs the sign-in token, so it is fetched here rather than linked to.
   async function open(item) {
     setError('')
     try {
-      const response = await api.get(`/documents/${item.id}/file`, { responseType: 'blob' })
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      // PDFs, photos and text open in a new tab; Word files have to be downloaded.
-      if (/\.docx$/i.test(item.title)) link.download = item.title
-      else link.target = '_blank'
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 60000)
+      await openDocumentFile(item)
     } catch {
       setError('Could not open this report.')
     }
