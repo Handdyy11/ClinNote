@@ -128,7 +128,7 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
 
     summary_calls = []
 
-    def fake_generate(prompt, *, json_mode=False, schema=None, num_ctx=None):
+    def fake_generate(prompt, *, json_mode=False, schema=None):
         if schema and "overview" in schema["properties"]:
             summary_calls.append(prompt)
             return json.dumps({
@@ -137,7 +137,7 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
                 "timeline": [{"date": "1999-01-01", "event": "Date that is not in the record"}],
                 "observations": [],
             })
-        return json.dumps(fields)
+        raise AssertionError("unexpected prompt")
 
     chats = []
 
@@ -147,6 +147,7 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
 
     monkeypatch.setattr(clinical_ai.llm, "generate", fake_generate)
     monkeypatch.setattr(clinical_ai.llm, "chat_stream", fake_chat_stream)
+    monkeypatch.setattr(clinical_ai.llm, "chat", lambda messages, **_: json.dumps(fields))
     owner = account("local-ai-owner@example.com")
     other_doctor = account("local-ai-other@example.com")
     patient = client.post(
@@ -253,3 +254,14 @@ def test_draft_warnings_catch_invented_figures_and_recorded_allergies():
     bad = StructuredReport(medications="Amoxicillin 250 mg")
     warnings = draft_warnings(bad, said, ["Amoxicillin"])
     assert "250" in warnings[0] and "allergy" in warnings[1]
+
+
+def test_unsupported_diagnosis_and_follow_up_are_removed():
+    from app.ai.report_generator import StructuredReport, draft_warnings, remove_unsupported
+
+    said = "My sugar is high. Fasting glucose is 162. Continue metformin for five days."
+    draft = remove_unsupported(StructuredReport(diagnosis="Pre-diabetes", follow_up="In ten days", medications="Metformin for 5 days"), said)
+    assert draft.diagnosis == "" and draft.follow_up == ""
+    assert draft_warnings(draft, said, []) == []
+    kept = remove_unsupported(StructuredReport(diagnosis="Viral fever", follow_up="In 3 days"), "This is a viral fever. Come back in three days.")
+    assert kept.diagnosis == "Viral fever" and kept.follow_up == "In 3 days"

@@ -39,7 +39,7 @@ On a laptop without a dedicated GPU, `qwen2.5:3b` is much faster: pull it and se
 
 Opening a patient builds a briefing from every report (signed reports and labelled drafts) and visit note: overview, points to check, conditions and a dated timeline. Allergies, current medications and the last signed plan are shown directly from the database, not written by the model. The result is cached in the `patient_summaries` table and rebuilt only when the record or model changes (or on Regenerate). Very long records drop their oldest entries, and the UI says how many.
 
-To try it on synthetic data, run these from `backend`, then open Sam Rivera:
+To try it on synthetic data, run these from `backend`, then open Sameera Pawar:
 
 ```powershell
 python -m app.database.seed_demo
@@ -57,6 +57,6 @@ The chat sends the model this patient's full record, appointments, and the last 
 
 ## Data handling notes
 
-- The original media remains on disk after transcription; remove it only according to a deliberate retention policy.
+- Recordings are deleted after successful transcription unless KEEP_AUDIO=true.
 - Transcripts, AI output, and reports are stored in the local SQLite database. Audit events record actions, not clinical text.
 - No PII redaction is active in this prototype. Do not use real patient information or expose the development API publicly.

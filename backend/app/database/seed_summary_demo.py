@@ -1,7 +1,7 @@
 """Synthetic multi-visit history that shows what the AI summary is for.
 
 Run after seed_demo, from the backend folder: `python -m app.database.seed_summary_demo`.
-It adds 18 months of reports to the demo patient Sam Rivera. Safe to run twice.
+It adds 18 months of reports to the demo patient Sameera Pawar. Safe to run twice.
 """
 from datetime import datetime, timezone
 

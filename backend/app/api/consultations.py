@@ -121,6 +121,11 @@ def transcribe_audio(
     except WhisperUnavailable as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except ValueError as exc:
+        # Silent or damaged audio cannot succeed on a retry, so it is not kept.
+        if not settings.keep_audio:
+            c.audio_filename = None
+            db.commit()
+            media_path.unlink(missing_ok=True)
         raise HTTPException(422, detail=str(exc)) from exc
     except OSError as exc:
         raise HTTPException(

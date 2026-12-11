@@ -45,11 +45,11 @@ try:
             doctor.email = DEMO_EMAIL
     if not doctor:
         doctor = Doctor(
-            name="Dr. Alex Morgan",
+            name="Dr. Ananya Deshmukh",
             email=DEMO_EMAIL,
             password_hash=hash_password(DEMO_PASSWORD),
             role="doctor",
-            clinic_name="Harbor Family Practice",
+            clinic_name="Sahyadri Family Clinic",
             registration_number="DEMO-1001",
         )
         db.add(doctor); db.flush()
@@ -59,9 +59,9 @@ try:
         demo_patient.email = "jordan@example.com"
 
     if db.query(Patient).filter_by(doctor_id=doctor.id).count() == 0:
-        p1 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO001", full_name="Jordan Lee", date_of_birth=date(1988, 4, 12), gender="Non-binary", phone="+1 555 010 1001", email="jordan@example.com", blood_group="O+", emergency_contact="Taylor Lee · sibling · +1 555 010 1002")
-        p2 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO002", full_name="Sam Rivera", date_of_birth=date(1975, 9, 3), gender="Female", phone="+1 555 010 2001", blood_group="A-")
-        p3 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO003", full_name="Casey Patel", date_of_birth=date(2001, 1, 29), gender="Male", phone="+1 555 010 3001", blood_group="B+")
+        p1 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO001", full_name="Kiran Joshi", date_of_birth=date(1988, 4, 12), gender="Non-binary", phone="+91 90000 010 1001", email="kiran@example.com", blood_group="O+", emergency_contact="Meghana Joshi · sibling · +91 90000 010 1002")
+        p2 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO002", full_name="Sameera Pawar", date_of_birth=date(1975, 9, 3), gender="Female", phone="+91 90000 010 2001", blood_group="A-")
+        p3 = Patient(doctor_id=doctor.id, patient_code="CN-DEMO003", full_name="Rahul Chavan", date_of_birth=date(2001, 1, 29), gender="Male", phone="+91 90000 010 3001", blood_group="B+")
         db.add_all([p1,p2,p3]); db.flush()
         db.add_all([Allergy(patient_id=p1.id, substance="Penicillin", reaction="Hives", severity="moderate"), MedicalHistory(patient_id=p1.id, category="condition", title="Seasonal allergic rhinitis", details="Synthetic example, recorded 2023"), MedicalHistory(patient_id=p2.id, category="condition", title="Hypertension", details="Synthetic example; monitoring noted"), Medication(patient_id=p2.id, name="Lisinopril", dose="10 mg", instructions="Once daily · synthetic example")])
         c = Consultation(patient_id=p1.id, doctor_id=doctor.id, consulted_at=datetime.now(timezone.utc)-timedelta(hours=2), status="pending", notes="Synthetic demo visit: reports intermittent seasonal congestion.")
@@ -97,7 +97,7 @@ try:
                 1 + (index * 3) % 28,
             ),
             gender=("Female", "Male", "Non-binary", "Other")[index % 4],
-            phone=f"+1 555 02{candidate_code % 100:02d} {1000 + candidate_code:04d}",
+            phone=f"+91 90000 02{candidate_code % 100:02d} {1000 + candidate_code:04d}",
             email=f"patient{candidate_code:03d}@example.com",
             blood_group=("A+", "A-", "B+", "B-", "AB+", "O+", "O-")[index % 7],
         )

@@ -1,4 +1,5 @@
 from uuid import uuid4
+from sqlalchemy import or_
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database.session import get_db
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/patients", tags=["Patients"])
 @router.get("", response_model=list[PatientOut])
 def list_patients(q: str | None = Query(default=None, max_length=100), doctor: Doctor = Depends(current_doctor), db: Session = Depends(get_db)):
     query = db.query(Patient).filter(Patient.doctor_id == doctor.id)
-    if q: query = query.filter(Patient.full_name.ilike(f"%{q}%"))
+    if q: query = query.filter(or_(Patient.full_name.ilike(f"%{q}%"), Patient.patient_code.ilike(f"%{q}%")))
     return query.order_by(Patient.full_name).all()
 
 @router.post("", response_model=PatientOut, status_code=201)

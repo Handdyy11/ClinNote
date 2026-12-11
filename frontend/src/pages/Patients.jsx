@@ -135,8 +135,9 @@ export function PatientWorkspace() {
       const text = await transcribeVisit(visitId)
       await fillReport(visitId, text)
     } catch (e) {
-      setError(e.response?.data?.detail || 'Could not transcribe this recording.')
+      // Reload first: it clears the error message.
       await load()
+      setError(e.response?.data?.detail || 'Could not transcribe this recording.')
     } finally {
       setMediaStage('')
       setReportBusy(false)

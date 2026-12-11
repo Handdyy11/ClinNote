@@ -43,10 +43,8 @@ class LocalLLMService:
                 "Local Ollama is unavailable. Start Ollama and install the configured model."
             ) from exc
 
-    def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None, num_ctx: int | None = None) -> str:
+    def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None) -> str:
         payload = {"prompt": prompt, "stream": False}
-        if num_ctx:
-            payload["options"] = {"num_ctx": num_ctx, "temperature": 0}
         if schema:
             payload["format"] = schema
         elif json_mode:
@@ -62,6 +60,21 @@ class LocalLLMService:
 
         text = result.get("response")
         if not isinstance(text, str) or not text.strip():
+            raise LocalAIUnavailable("Local Ollama returned an empty response.")
+        return text.strip()
+
+    def chat(self, messages: list[dict], *, schema: dict, num_ctx: int) -> str:
+        """One structured (JSON) reply to a conversation."""
+        payload = {"messages": messages, "stream": False, "format": schema,
+                   "options": {"num_ctx": num_ctx, "temperature": 0}}
+        try:
+            with self._open("/api/chat", payload) as response:
+                text = json.load(response).get("message", {}).get("content", "")
+        except TimeoutError as exc:
+            raise LocalAIUnavailable("Local Ollama took too long to answer.") from exc
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise LocalAIUnavailable("Local Ollama returned an invalid response.") from exc
+        if not text.strip():
             raise LocalAIUnavailable("Local Ollama returned an empty response.")
         return text.strip()
 
