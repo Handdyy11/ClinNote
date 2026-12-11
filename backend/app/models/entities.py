@@ -137,6 +137,16 @@ class Appointment(Base):
     patient: Mapped[Patient] = relationship(back_populates="appointments")
 
 
+class PatientSummary(Base):
+    """Cached local AI summary; rebuilt when the underlying record changes."""
+    __tablename__ = "patient_summaries"
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), primary_key=True)
+    record_hash: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(80))
+    content: Mapped[str] = mapped_column(Text)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     id: Mapped[int] = mapped_column(primary_key=True)

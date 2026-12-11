@@ -1,8 +1,10 @@
 import { useEffect,useState } from 'react'
 import { Link,useNavigate,useParams } from 'react-router-dom'
-import { Search,Plus,ArrowLeft,AlertTriangle,Send,Sparkles,Save,Check } from 'lucide-react'
+import { Search,Plus,ArrowLeft,AlertTriangle,Sparkles,Save,Check } from 'lucide-react'
 import api, { explainApiError } from '../services/api'
 import VisitTranscription from '../components/VisitTranscription'
+import PatientSummary from '../components/PatientSummary'
+import ClinicalAssistant from '../components/ClinicalAssistant'
 import './PatientProfile.css'
 export function Patients(){const [rows,setRows]=useState([]),[q,setQ]=useState(''),[err,setErr]=useState('');async function load(){try{setRows((await api.get('/patients',{params:{q:q||undefined}})).data);setErr('')}catch(e){setErr(explainApiError(e,'Could not load patients.'))}}useEffect(()=>{const t=setTimeout(load,200);return()=>clearTimeout(t)},[q]);return <><div className="page-heading"><div><div className="eyebrow">CARE DIRECTORY</div><h1>Patients</h1><p className="muted">Manage your patient records and clinical history.</p></div><Link className="btn primary" to="/patients/new"><Plus size={17}/> Add patient</Link></div><div className="card table-card"><div className="table-toolbar"><div className="searchbox"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search by patient name or ID"/></div><span className="result-count">{rows.length} patients</span></div>{err&&<div className="error-box">{err}</div>}{rows.length?<div className="table-scroll"><table><thead><tr><th>Patient</th><th>Patient ID</th><th>Date of birth</th><th>Gender</th><th>Phone</th><th></th></tr></thead><tbody>{rows.map(p=><tr key={p.id}><td><Link className="patient-cell" to={`/patients/${p.id}`}><div className="patient-avatar">{p.full_name[0]}</div><b>{p.full_name}</b></Link></td><td><span className="code">{p.patient_code}</span></td><td>{p.date_of_birth}</td><td>{p.gender}</td><td>{p.phone||'—'}</td><td><Link className="row-link" to={`/patients/${p.id}`}>Open <span>→</span></Link></td></tr>)}</tbody></table></div>:<div className="empty"><b>No patients found</b><span>{q?'Try a different name or ID.':'Add your first patient to begin building a clinical record.'}</span>{!q&&<Link className="btn secondary small" to="/patients/new">Add patient</Link>}</div>}</div></>}
 export function PatientForm(){const [form,setForm]=useState({full_name:'',date_of_birth:'',gender:'Not specified',phone:'',email:'',blood_group:'',emergency_contact:''}),[error,setError]=useState('');const nav=useNavigate();function change(k,v){setForm({...form,[k]:v})}async function submit(e){e.preventDefault();try{const r=await api.post('/patients',form);nav(`/patients/${r.data.id}`)}catch(e){setError(e.response?.data?.detail||'Could not save patient')}}return <><Link to="/patients" className="back-link"><ArrowLeft size={16}/> Back to patients</Link><div className="narrow"><div className="page-heading"><div><div className="eyebrow">PATIENT RECORD</div><h1>Add a patient</h1><p className="muted">Only synthetic patient information should be used in this development build.</p></div></div><form className="card form-card" onSubmit={submit}><h2>Personal information</h2><div className="form-grid"><label className="span-2">Full name<input required minLength="2" value={form.full_name} onChange={e=>change('full_name',e.target.value)}/></label><label>Date of birth<input type="date" required value={form.date_of_birth} onChange={e=>change('date_of_birth',e.target.value)}/></label><label>Gender<select value={form.gender} onChange={e=>change('gender',e.target.value)}><option>Not specified</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Other</option></select></label><label>Phone<input value={form.phone} onChange={e=>change('phone',e.target.value)}/></label><label>Email<input type="email" value={form.email} onChange={e=>change('email',e.target.value)}/></label><label>Blood group<select value={form.blood_group} onChange={e=>change('blood_group',e.target.value)}><option value="">Unknown</option>{['A+','A-','B+','B-','AB+','AB-','O+','O-'].map(x=><option key={x}>{x}</option>)}</select></label><label>Emergency contact<input value={form.emergency_contact} onChange={e=>change('emergency_contact',e.target.value)} placeholder="Name · relationship · phone"/></label></div>{error&&<div className="error-box">{error}</div>}<div className="form-actions"><Link className="btn secondary" to="/patients">Cancel</Link><button className="btn primary">Save patient</button></div></form></div></>}
@@ -26,9 +28,6 @@ export function PatientWorkspace() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState('summary')
-  const [summary, setSummary] = useState('')
-  const [summaryError, setSummaryError] = useState('')
-  const [summaryBusy, setSummaryBusy] = useState(false)
   const [allergy, setAllergy] = useState({ substance: '', reaction: '', severity: 'unknown' })
   const [history, setHistory] = useState({ title: '', category: 'condition', details: '' })
   const [consultationId, setConsultationId] = useState('')
@@ -37,9 +36,6 @@ export function PatientWorkspace() {
   const [report, setReport] = useState(null)
   const [reportForm, setReportForm] = useState(emptyReport)
   const [reportBusy, setReportBusy] = useState(false)
-  const [question, setQuestion] = useState('')
-  const [assistantMessages, setAssistantMessages] = useState([])
-  const [assistantBusy, setAssistantBusy] = useState(false)
   const selectedTranscript = data?.consultations.find(
     (item) => String(item.id) === String(consultationId),
   )?.transcript?.text || ''
@@ -68,13 +64,10 @@ export function PatientWorkspace() {
   useEffect(() => {
     setData(null)
     setError('')
-    setSummary('')
-    setSummaryError('')
     setReport(null)
     setReportForm(emptyReport())
     setConsultationId('')
     setTranscript('')
-    setAssistantMessages([])
     load()
   }, [id])
   useEffect(() => {
@@ -83,20 +76,6 @@ export function PatientWorkspace() {
   useEffect(() => {
     setReportForm(report ? Object.fromEntries(reportFields.map(([key]) => [key, report[key] || ''])) : emptyReport())
   }, [report?.id])
-  useEffect(() => {
-    if (tab !== 'summary' || !data || summary || summaryBusy || summaryError) return
-    let active = true
-    setSummaryBusy(true)
-    api.post(`/ai/patients/${id}/summary`)
-      .then((response) => { if (active) setSummary(response.data.summary) })
-      .catch((e) => { if (active) setSummaryError(e.response?.data?.detail || 'Could not create the local AI summary.') })
-      .finally(() => { if (active) setSummaryBusy(false) })
-    return () => {
-      active = false
-      setSummaryBusy(false)
-    }
-  }, [tab, data, id, summary, summaryError])
-
   async function addRecord(path, body, reset) {
     try {
       await api.post(`/patients/${id}/${path}`, body)
@@ -275,28 +254,6 @@ export function PatientWorkspace() {
     }
   }
 
-  async function askAssistant(event) {
-    event.preventDefault()
-    const currentQuestion = question.trim()
-    if (!currentQuestion) return
-    setAssistantBusy(true)
-    setQuestion('')
-    setAssistantMessages((messages) => [...messages, { question: currentQuestion, answer: '' }])
-    try {
-      const result = await api.post(`/ai/patients/${id}/assistant`, { question: currentQuestion })
-      setAssistantMessages((messages) => messages.map((message, index) => (
-        index === messages.length - 1 ? { ...message, answer: result.data.answer } : message
-      )))
-    } catch (e) {
-      const message = e.response?.data?.detail || 'Could not reach the local clinical assistant.'
-      setAssistantMessages((messages) => messages.map((item, index) => (
-        index === messages.length - 1 ? { ...item, answer: `Assistant unavailable: ${message}` } : item
-      )))
-    } finally {
-      setAssistantBusy(false)
-    }
-  }
-
   if (error && !data) return <div className="error-box">{error}</div>
   if (!data) return <div className="loading">Loading patient record…</div>
 
@@ -446,19 +403,7 @@ export function PatientWorkspace() {
           </div>
           <div className="patient-context-scroll">
             {tab === 'summary' ? (
-              <div className="patient-summary-content">
-                <div className="local-ai-banner"><Sparkles size={16} /> Local AI summary · Verify against source records.</div>
-                {summaryBusy ? <div className="loading">Creating a private summary with local Ollama…</div> : summaryError ? (
-                  <div className="patient-ai-error">
-                    <b>Local summary is unavailable</b><span>{summaryError}</span>
-                    <button type="button" className="btn secondary small" onClick={() => { setSummaryError(''); setSummary('') }}>Retry</button>
-                  </div>
-                ) : <div className="patient-summary-text">{summary || 'No summary is available yet.'}</div>}
-                <div className="patient-summary-source">
-                  <b>Recorded history</b>
-                  <span>{data.history.length} history items · {data.reports.length} reports · {data.consultations.length} visits</span>
-                </div>
-              </div>
+              <PatientSummary key={patient.id} patientId={patient.id} data={data} />
             ) : (
               <VisitTranscription
                 consultations={data.consultations}
@@ -526,28 +471,7 @@ export function PatientWorkspace() {
         </section>
       </main>
 
-      <section className="patient-assistant-panel">
-        <header><strong>Clinical Assistant</strong><span>Answers only from {patient.full_name}’s recorded data · Local Ollama</span></header>
-        <div className="patient-assistant-messages" aria-live="polite">
-          {assistantMessages.length ? assistantMessages.map((item, index) => (
-            <div className="assistant-message" key={`${index}-${item.question}`}>
-              <b>You asked</b><p>{item.question}</p>
-              {item.answer ? <><b>Assistant</b><p>{item.answer}</p></> : <p className="muted">Checking this patient’s local record…</p>}
-            </div>
-          )) : <p className="assistant-placeholder">Ask a question about this patient, or pick a suggestion below.</p>}
-        </div>
-        <div className="patient-assistant-footer">
-          <div className="assistant-suggestions">
-            {['Summarise patient history', 'What medications were prescribed previously?', 'Are there any recorded allergies?', 'Compare previous reports'].map((suggestion) => (
-              <button type="button" key={suggestion} onClick={() => setQuestion(suggestion)}>{suggestion}</button>
-            ))}
-          </div>
-          <form onSubmit={askAssistant}>
-            <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about this patient…" maxLength={1000} />
-            <button className="btn finalise-report-btn" disabled={assistantBusy || !question.trim()}><Send size={15} /> Send</button>
-          </form>
-        </div>
-      </section>
+      <ClinicalAssistant key={patient.id} patientId={patient.id} patientName={patient.full_name} />
     </div>
   )
 }

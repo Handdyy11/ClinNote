@@ -352,11 +352,64 @@ button.condition-record {
   line-height: 1.5;
 }
 
-.patient-summary-text {
+.summary-block {
+  display: grid;
+  gap: 5px;
+  padding: 10px 11px;
+  border: 1px solid #e8eeee;
+  border-radius: 8px;
   color: #38545d;
   font-size: 11px;
-  line-height: 1.7;
-  white-space: pre-wrap;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.summary-block > b {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #6a838a;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.summary-block ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.summary-alert {
+  border-color: #f0d7d4;
+  background: #fff9f8;
+}
+
+.summary-check {
+  border-color: #f1e2bf;
+  background: #fffbf0;
+}
+
+.summary-progress {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  color: #347e75;
+  font-size: 11px;
+}
+
+.summary-progress small,
+.summary-footer span {
+  color: #86969a;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.summary-footer {
+  display: grid;
+  gap: 7px;
+  justify-items: start;
 }
 
 .patient-summary-source,
@@ -492,7 +545,7 @@ button.condition-record {
   align-content: start;
   gap: 8px;
   min-height: 76px;
-  max-height: 200px;
+  max-height: 380px;
   flex: 1;
   overflow: auto;
   padding: 10px 14px;
@@ -511,7 +564,8 @@ button.condition-record {
   padding: 9px 11px;
   border-radius: 7px;
   background: #f6f9f9;
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .assistant-message b {

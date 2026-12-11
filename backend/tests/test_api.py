@@ -126,10 +126,27 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
         "follow_up": "",
     }
 
-    def fake_generate(prompt, *, json_mode=False):
-        return json.dumps(fields) if json_mode else "Recorded history summary."
+    summary_calls = []
+
+    def fake_generate(prompt, *, json_mode=False, schema=None):
+        if schema:
+            summary_calls.append(prompt)
+            return json.dumps({
+                "overview": "Recorded history summary 999.",
+                "conditions": [],
+                "timeline": [{"date": "1999-01-01", "event": "Date that is not in the record"}],
+                "observations": [],
+            })
+        return json.dumps(fields)
+
+    chats = []
+
+    def fake_chat_stream(messages):
+        chats.append(messages)
+        return iter(["Recorded ", "answer."])
 
     monkeypatch.setattr(clinical_ai.llm, "generate", fake_generate)
+    monkeypatch.setattr(clinical_ai.llm, "chat_stream", fake_chat_stream)
     owner = account("local-ai-owner@example.com")
     other_doctor = account("local-ai-other@example.com")
     patient = client.post(
@@ -138,15 +155,40 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
         json={"full_name": "Local AI Patient", "date_of_birth": "1980-05-01"},
     ).json()
 
-    summary = client.post(f"/api/ai/patients/{patient['id']}/summary", headers=owner)
+    url = f"/api/ai/patients/{patient['id']}/summary"
+    empty = client.post(url, headers=owner)
+    assert empty.status_code == 200 and empty.json()["summary"] is None
+    assert not summary_calls
+
+    client.post("/api/reports", headers=owner, json={"patient_id": patient["id"], "diagnosis": "Synthetic hypertension"})
+    summary = client.post(url, headers=owner)
     assert summary.status_code == 200
     assert summary.json()["source"] == "local_ollama"
-    assert summary.json()["summary"] == "Recorded history summary."
-    assert client.post(
-        f"/api/ai/patients/{patient['id']}/assistant",
+    assert summary.json()["summary"]["overview"] == "Recorded history summary 999."
+    assert summary.json()["unverified_figures"] == ["999"]
+    assert summary.json()["summary"]["timeline"] == []
+    assert summary.json()["sources"]["reports"] == 1
+    assert "Synthetic hypertension" in summary_calls[0]
+
+    client.post(url, headers=owner)
+    assert len(summary_calls) == 1  # unchanged record is served from cache
+    client.post(f"{url}?refresh=true", headers=owner)
+    assert len(summary_calls) == 2
+    client.post(f"/api/patients/{patient['id']}/allergies", headers=owner, json={"substance": "Synthetic allergen"})
+    client.post(url, headers=owner)
+    assert len(summary_calls) == 3  # changed record is summarised again
+    chat_url = f"/api/ai/patients/{patient['id']}/assistant"
+    reply = client.post(
+        chat_url,
         headers=owner,
-        json={"question": "Which allergies are recorded?"},
-    ).status_code == 200
+        json={"question": "And what was it before?", "history": [{"question": "Diagnosis?", "answer": "Hypertension."}]},
+    )
+    assert reply.status_code == 200 and reply.text == "Recorded answer."
+    assert [m["role"] for m in chats[0]] == ["system", "user", "assistant", "user"]
+    assert "Synthetic hypertension" in chats[0][0]["content"]
+    assert "Synthetic allergen" in chats[0][0]["content"]
+    assert client.post(chat_url, headers=other_doctor, json={"question": "Allergies?"}).status_code == 404
+    assert len(chats) == 1
     assert client.post(
         f"/api/ai/patients/{patient['id']}/summary",
         headers=other_doctor,

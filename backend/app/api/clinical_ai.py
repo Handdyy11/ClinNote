@@ -1,24 +1,38 @@
+from collections import defaultdict
+from datetime import date, timezone
+from threading import Lock
+
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.ai.clinical_assistant import ClinicalAssistant
+from app.ai.clinical_assistant import build_messages
 from app.ai.llm_service import LocalAIUnavailable, LocalLLMService
+from app.ai.patient_summary import SummaryContent, build_record, generate_summary, has_enough_to_summarise, record_hash, unverified_figures
 from app.ai.report_generator import ReportGenerator
+from app.core.config import settings
 from app.core.deps import current_doctor
 from app.database.session import get_db
-from app.models.entities import Consultation, Doctor, Patient
+from app.models.entities import Consultation, Doctor, Patient, PatientSummary, now
 from app.services.access import owned_patient
 from app.services.audit import record
 
 router = APIRouter(prefix="/ai", tags=["Local clinical AI"])
 llm = LocalLLMService()
-assistant = ClinicalAssistant(llm)
 report_generator = ReportGenerator(llm)
+# One generation per patient at a time; later requests reuse the cached result.
+summary_locks: defaultdict[int, Lock] = defaultdict(Lock)
+
+
+class ChatTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    answer: str = Field(min_length=1, max_length=8000)
 
 
 class QuestionIn(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=50)
 
 
 class ReportDraftIn(BaseModel):
@@ -72,22 +86,42 @@ def call_local_ai(action):
 @router.post("/patients/{patient_id}/summary")
 def summarize_patient(
     patient_id: int,
+    refresh: bool = False,
     doctor: Doctor = Depends(current_doctor),
     db: Session = Depends(get_db),
 ):
     patient = owned_patient(db, doctor.id, patient_id)
-    prompt = (
-        "Summarize this patient's documented clinical history for a clinician. "
-        "Organize the answer into concise sections for medical history, prior "
-        "diagnoses/reports, medications, allergies, and recent visits. Include dates "
-        "when present. Do not infer or add clinical recommendations; say when data "
-        "is not recorded.\n\n"
-        f"{patient_context(patient)}"
-    )
-    summary = call_local_ai(lambda: llm.generate(prompt))
-    record(db, doctor.id, "patient.ai_summary_generated", "patient", patient.id)
-    db.commit()
-    return {"summary": summary, "source": "local_ollama"}
+    record_text, sources = build_record(patient)
+    if not has_enough_to_summarise(patient):
+        return {"summary": None, "sources": sources, "source": "local_ollama"}
+
+    digest = record_hash(record_text, settings.ollama_model)
+    with summary_locks[patient.id]:
+        cached = db.get(PatientSummary, patient.id, populate_existing=True)
+        if refresh or not cached or cached.record_hash != digest:
+            content = call_local_ai(lambda: generate_summary(llm, record_text))
+            if not cached:
+                cached = PatientSummary(patient_id=patient.id)
+                db.add(cached)
+            cached.record_hash = digest
+            cached.model = settings.ollama_model
+            cached.content = content.model_dump_json()
+            cached.generated_at = now()
+            record(db, doctor.id, "patient.ai_summary_generated", "patient", patient.id)
+            db.commit()
+            db.refresh(cached)
+        else:
+            content = SummaryContent.model_validate_json(cached.content)
+
+    return {
+        "summary": content.model_dump(),
+        "unverified_figures": unverified_figures(content, record_text),
+        "sources": sources,
+        "model": cached.model,
+        # SQLite drops the timezone; the value is stored in UTC.
+        "generated_at": cached.generated_at.replace(tzinfo=timezone.utc),
+        "source": "local_ollama",
+    }
 
 
 @router.post("/patients/{patient_id}/assistant")
@@ -98,12 +132,12 @@ def ask_patient_assistant(
     db: Session = Depends(get_db),
 ):
     patient = owned_patient(db, doctor.id, patient_id)
-    answer = call_local_ai(
-        lambda: assistant.answer(patient_context(patient), data.question)
-    )
+    history = [(turn.question, turn.answer) for turn in data.history]
+    messages = build_messages(patient, history, data.question, date.today())
+    answer = call_local_ai(lambda: llm.chat_stream(messages))
     record(db, doctor.id, "patient.ai_question_asked", "patient", patient.id)
     db.commit()
-    return {"answer": answer, "source": "local_ollama"}
+    return StreamingResponse(answer, media_type="text/plain; charset=utf-8")
 
 
 @router.post("/reports/draft")
