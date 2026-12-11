@@ -83,6 +83,8 @@ async def upload_audio(consultation_id: int, audio: UploadFile = File(...), doct
     except HTTPException:
         target.unlink(missing_ok=True)
         raise
+    if c.audio_filename:
+        (folder / Path(c.audio_filename).name).unlink(missing_ok=True)
     c.audio_filename = stored
     record(db, doctor.id, "consultation.media_uploaded", "consultation", c.id)
     db.commit()
@@ -109,8 +111,13 @@ def transcribe_audio(
     media_path = Path("data/audio") / Path(c.audio_filename).name
     if not media_path.is_file():
         raise HTTPException(404, "The locally stored recording could not be found")
+    names = [item.name for item in c.patient.medications] + [item.substance for item in c.patient.allergies]
+    # Written as example doses: describing the units in words made Whisper write "micrograms" as "mg".
+    vocabulary = "Doses: 500 mg, 1000 mcg."
+    if names:
+        vocabulary += f" Medicines: {', '.join(names)}."
     try:
-        text = whisper.transcribe(str(media_path), settings.whisper_model)
+        text = whisper.transcribe(str(media_path), settings.whisper_model, vocabulary)
     except WhisperUnavailable as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except ValueError as exc:
@@ -122,11 +129,17 @@ def transcribe_audio(
         ) from exc
 
     if c.transcript:
-        c.transcript.text = text
+        # Without stored audio, a new recording is a further part of the same visit.
+        c.transcript.text = text if settings.keep_audio else f"{c.transcript.text}\n\n{text}"
         c.transcript.source = "faster-whisper"
     else:
         c.transcript = Transcript(text=text, source="faster-whisper")
+    if not settings.keep_audio:
+        c.audio_filename = None
     record(db, doctor.id, "consultation.transcribed_locally", "consultation", c.id)
     db.commit()
     db.refresh(c)
-    return {"text": c.transcript.text, "source": c.transcript.source}
+    # Delete only after the transcript is safely saved.
+    if not settings.keep_audio:
+        media_path.unlink(missing_ok=True)
+    return {"text": c.transcript.text, "source": c.transcript.source, "audio_deleted": not settings.keep_audio}

@@ -32,7 +32,9 @@ export function PatientWorkspace() {
   const [history, setHistory] = useState({ title: '', category: 'condition', details: '' })
   const [consultationId, setConsultationId] = useState('')
   const [transcript, setTranscript] = useState('')
-  const [mediaBusy, setMediaBusy] = useState(false)
+  const [mediaStage, setMediaStage] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [draftWarnings, setDraftWarnings] = useState([])
   const [report, setReport] = useState(null)
   const [reportForm, setReportForm] = useState(emptyReport)
   const [reportBusy, setReportBusy] = useState(false)
@@ -68,6 +70,7 @@ export function PatientWorkspace() {
     setReportForm(emptyReport())
     setConsultationId('')
     setTranscript('')
+    setDraftWarnings([])
     load()
   }, [id])
   useEffect(() => {
@@ -101,49 +104,42 @@ export function PatientWorkspace() {
     }
   }
 
-  async function uploadMedia(file) {
-    setMediaBusy(true)
-    setError('')
-    try {
-      let activeId = Number(consultationId)
-      if (!activeId) {
-        const created = await api.post('/consultations', { patient_id: Number(id), notes: '', status: 'pending' })
-        activeId = created.data.id
-        setConsultationId(String(activeId))
-      }
-      const formData = new FormData()
-      formData.append('audio', file)
-      await api.post(`/consultations/${activeId}/audio`, formData)
-      setTab('transcript')
-      await load()
-      const result = await api.post(`/consultations/${activeId}/transcribe`)
-      setTranscript(result.data.text)
-      setTab('transcript')
-      setNotice('Transcription complete. Review it before using it in a report.')
-      await load()
-      setConsultationId(String(activeId))
-      setTranscript(result.data.text)
-    } catch (e) {
-      setError(e.response?.data?.detail || 'Could not transcribe this audio/video file.')
-    } finally {
-      setMediaBusy(false)
-    }
+  async function transcribeVisit(visitId) {
+    setMediaStage('Transcribing on this computer…')
+    const text = (await api.post(`/consultations/${visitId}/transcribe`)).data.text
+    await load()
+    setConsultationId(String(visitId))
+    setTranscript(text)
+    return text
   }
 
-  async function transcribeStoredMedia() {
-    if (!consultationId) return
-    setMediaBusy(true)
+  // Recording or upload -> local Whisper transcript -> local Ollama draft for the doctor to review.
+  async function processVisit(file) {
     setError('')
+    setNotice('')
+    setTab('transcript')
+    setReportBusy(true)
     try {
-      const result = await api.post(`/consultations/${consultationId}/transcribe`)
-      setTranscript(result.data.text)
-      setNotice('Transcription complete. Review it before using it in a report.')
-      await load()
-      setTranscript(result.data.text)
+      const selected = data.consultations.find((item) => String(item.id) === String(consultationId))
+      let visitId = file && selected?.status === 'completed' ? null : selected?.id
+      if (file) {
+        setMediaStage('Saving the recording on this computer…')
+        if (!visitId) {
+          visitId = (await api.post('/consultations', { patient_id: Number(id), notes: '', status: 'pending' })).data.id
+          setConsultationId(String(visitId))
+        }
+        const formData = new FormData()
+        formData.append('audio', file)
+        await api.post(`/consultations/${visitId}/audio`, formData)
+      }
+      const text = await transcribeVisit(visitId)
+      await fillReport(visitId, text)
     } catch (e) {
-      setError(e.response?.data?.detail || 'Could not transcribe the stored recording.')
+      setError(e.response?.data?.detail || 'Could not transcribe this recording.')
+      await load()
     } finally {
-      setMediaBusy(false)
+      setMediaStage('')
+      setReportBusy(false)
     }
   }
 
@@ -161,7 +157,36 @@ export function PatientWorkspace() {
 
   function chooseReport(nextReport) {
     setReport(nextReport)
+    setDraftWarnings([])
     setReportForm(nextReport ? Object.fromEntries(reportFields.map(([key]) => [key, nextReport[key] || ''])) : emptyReport())
+  }
+
+  async function fillReport(visitId, text) {
+    // A signed report or another visit's draft is never overwritten; a new draft is started instead.
+    const sameDraft = !report || (report.status === 'draft' && report.consultation_id === visitId)
+    const hasText = Object.values(reportForm).some((value) => value.trim())
+    if (sameDraft && hasText && !window.confirm('Replace the text in the current report with a new draft from the transcript?')) {
+      setNotice('Transcript saved. The report was left unchanged.')
+      return
+    }
+    if (!sameDraft) {
+      setReport(null)
+      setReportForm(emptyReport())
+    }
+    setDraftWarnings([])
+    setMediaStage('Filling the report with local Ollama…')
+    try {
+      const result = await api.post('/ai/reports/draft', {
+        patient_id: Number(id),
+        consultation_id: visitId,
+        transcript: text,
+      })
+      setReportForm(Object.fromEntries(reportFields.map(([key]) => [key, result.data[key] || ''])))
+      setDraftWarnings(result.data.warnings || [])
+      setNotice('Report filled from the transcript. Check and edit every field, then save.')
+    } catch (e) {
+      setError(e.response?.data?.detail || 'Could not generate a local AI draft.')
+    }
   }
 
   async function generateDraft() {
@@ -172,20 +197,9 @@ export function PatientWorkspace() {
     setReportBusy(true)
     setError('')
     try {
-      if (report && report.consultation_id !== (consultationId ? Number(consultationId) : null)) {
-        setReport(null)
-        setReportForm(emptyReport())
-      }
-      const result = await api.post('/ai/reports/draft', {
-        patient_id: Number(id),
-        consultation_id: consultationId ? Number(consultationId) : null,
-        transcript,
-      })
-      setReportForm(Object.fromEntries(reportFields.map(([key]) => [key, result.data[key] || ''])))
-      setNotice('AI draft generated locally. Review every field before saving or finalising.')
-    } catch (e) {
-      setError(e.response?.data?.detail || 'Could not generate a local AI draft.')
+      await fillReport(consultationId ? Number(consultationId) : null, transcript)
     } finally {
+      setMediaStage('')
       setReportBusy(false)
     }
   }
@@ -399,13 +413,14 @@ export function PatientWorkspace() {
         <section className="patient-panel patient-context-panel">
           <div className="patient-tabs" role="tablist" aria-label="Patient context">
             <button type="button" role="tab" aria-selected={tab === 'summary'} className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>AI Summary</button>
-            <button type="button" role="tab" aria-selected={tab === 'transcript'} className={tab === 'transcript' ? 'active' : ''} onClick={() => setTab('transcript')}>Transcript</button>
+            <button type="button" role="tab" aria-selected={tab === 'transcript'} className={tab === 'transcript' ? 'active' : ''} onClick={() => setTab('transcript')}>Transcript{recording ? ' ● Recording' : ''}</button>
           </div>
           <div className="patient-context-scroll">
-            {tab === 'summary' ? (
-              <PatientSummary key={patient.id} patientId={patient.id} data={data} />
-            ) : (
+            {tab === 'summary' && <PatientSummary key={patient.id} patientId={patient.id} data={data} />}
+            {/* Stays mounted so switching tabs does not cut off a recording. */}
+            <div hidden={tab !== 'transcript'}>
               <VisitTranscription
+                key={patient.id}
                 consultations={data.consultations}
                 consultationId={consultationId}
                 onSelectConsultation={(value) => {
@@ -416,12 +431,14 @@ export function PatientWorkspace() {
                 transcript={transcript}
                 onTranscriptChange={setTranscript}
                 onSave={saveTranscript}
-                onUpload={uploadMedia}
-                onTranscribe={transcribeStoredMedia}
-                busy={mediaBusy}
+                onUpload={processVisit}
+                onTranscribe={() => processVisit(null)}
+                onRecordingChange={setRecording}
+                stage={mediaStage}
+                busy={reportBusy}
                 locked={activeConsultation?.status === 'completed'}
               />
-            )}
+            </div>
           </div>
         </section>
 
@@ -434,6 +451,12 @@ export function PatientWorkspace() {
             </div>
           </div>
           <div className="patient-report-scroll">
+            {draftWarnings.length > 0 && (
+              <div className="patient-ai-error" role="alert">
+                <b>Check before saving</b>
+                {draftWarnings.map((warning) => <span key={warning}>{warning}</span>)}
+              </div>
+            )}
             {reportFields.map(([key, label]) => (
               <label className="patient-report-field" key={key}>
                 {label}

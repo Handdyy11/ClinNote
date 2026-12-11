@@ -26,7 +26,10 @@ def patient_workspace(patient_id: int, doctor: Doctor = Depends(current_doctor),
     patient = owned_patient(db, doctor.id, patient_id)
     record(db, doctor.id, "patient.viewed", "patient", patient.id); db.commit()
     return {"patient": PatientOut.model_validate(patient), "allergies": patient.allergies, "history": patient.histories,
-      "medications": patient.medications, "consultations": patient.consultations, "reports": patient.reports}
+      "medications": patient.medications, "reports": patient.reports,
+      # Transcripts are a lazy relationship, so they have to be included explicitly.
+      "consultations": [{"id": c.id, "consulted_at": c.consulted_at, "status": c.status, "notes": c.notes, "audio_filename": c.audio_filename,
+        "transcript": {"text": c.transcript.text, "source": c.transcript.source} if c.transcript else None} for c in patient.consultations]}
 
 @router.patch("/{patient_id}", response_model=PatientOut)
 def update_patient(patient_id: int, data: PatientIn, doctor: Doctor = Depends(current_doctor), db: Session = Depends(get_db)):

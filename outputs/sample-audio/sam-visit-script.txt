@@ -1,0 +1,10 @@
+﻿Doctor: Good morning Sam. How have you been since your last visit?
+Sam: Much better, doctor. The stomach upset stopped after you changed my metformin. But for the last two weeks I have had tingling in both feet, mostly at night.
+Doctor: Any numbness, wounds on your feet, or blurred vision?
+Sam: No wounds and no blurred vision. Just the tingling. I still forget my evening metformin about once a week.
+Doctor: Let me check you. Your blood pressure is 128 over 82. Pulse is 76. Weight is 78 kilograms. Sensation in your feet is slightly reduced. I have your reports. HbA1c is 6.5 percent.
+Doctor: Your diabetes and blood pressure are well controlled. The tingling looks like early diabetic neuropathy.
+Doctor: Continue metformin extended release 500 milligrams twice daily and lisinopril 10 milligrams once daily. I am adding vitamin B12 1500 micrograms once daily.
+Doctor: We will check your vitamin B12 level and kidney function, and you still need the eye examination.
+Doctor: Check your feet every day, wear comfortable footwear, and set a phone reminder for the evening dose.
+Doctor: Come back after three months with the blood test and eye reports.

@@ -128,8 +128,8 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
 
     summary_calls = []
 
-    def fake_generate(prompt, *, json_mode=False, schema=None):
-        if schema:
+    def fake_generate(prompt, *, json_mode=False, schema=None, num_ctx=None):
+        if schema and "overview" in schema["properties"]:
             summary_calls.append(prompt)
             return json.dumps({
                 "overview": "Recorded history summary 999.",
@@ -201,12 +201,13 @@ def test_local_ai_endpoints_are_patient_scoped_and_generate_reviewable_drafts(mo
     )
     assert draft.status_code == 200
     assert draft.json()["chief_complaint"] == "Follow-up visit"
+    assert draft.json()["warnings"] == []
 
 def test_uploaded_audio_can_be_transcribed_locally(monkeypatch, tmp_path):
     from app.api import consultations
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(consultations.whisper, "transcribe", lambda path, model: "Synthetic local transcript.")
+    monkeypatch.setattr(consultations.whisper, "transcribe", lambda path, model, vocabulary="": "Synthetic local transcript.")
     headers = account("transcription-doctor@example.com")
     patient = client.post(
         "/api/patients",
@@ -235,4 +236,20 @@ def test_uploaded_audio_can_be_transcribed_locally(monkeypatch, tmp_path):
     assert transcript.json() == {
         "text": "Synthetic local transcript.",
         "source": "faster-whisper",
+        "audio_deleted": True,
     }
+    assert list((tmp_path / "data" / "audio").iterdir()) == []
+    saved = client.get(f"/api/patients/{patient['id']}", headers=headers).json()["consultations"][0]
+    assert saved["audio_filename"] is None
+    assert saved["transcript"]["text"] == "Synthetic local transcript."
+
+
+def test_draft_warnings_catch_invented_figures_and_recorded_allergies():
+    from app.ai.report_generator import StructuredReport, draft_warnings
+
+    said = "Blood pressure is 134 over 86. Take azithromycin 500 mg."
+    ok = StructuredReport(clinical_findings="BP 134/86", medications="Azithromycin 500 mg")
+    assert draft_warnings(ok, said, ["Amoxicillin"]) == []
+    bad = StructuredReport(medications="Amoxicillin 250 mg")
+    warnings = draft_warnings(bad, said, ["Amoxicillin"])
+    assert "250" in warnings[0] and "allergy" in warnings[1]

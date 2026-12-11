@@ -79,3 +79,49 @@
   align-items: flex-start;
   line-height: 1.5;
 }
+
+.recorder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid #e3ebeb;
+  border-radius: 8px;
+  background: #f9fbfc;
+}
+
+.recorder small {
+  flex-basis: 100%;
+  color: #86969a;
+  font-size: 9px;
+}
+
+.recorder.is-recording {
+  border-color: #f0c9c4;
+  background: #fff7f6;
+}
+
+.recorder-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a8423a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.recorder-live i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d9534f;
+}
+
+.recorder-stage {
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: #e8f6f3;
+  color: #347e75;
+  font-size: 11px;
+}

@@ -1,4 +1,67 @@
-import { FileAudio2, Save, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FileAudio2, Mic, Save, ShieldCheck, Square, Trash2, Upload } from 'lucide-react'
+import './VisitTranscription.css'
+
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
+// Records in the browser's memory; nothing is sent until Stop, and then only to the local ClinNote API.
+// Browser speech recognition is deliberately not used because it can send audio to an online service.
+function useRecorder(onComplete, onRecordingChange) {
+  const [recording, setRecording] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const [error, setError] = useState('')
+  const recorder = useRef(null)
+  const discard = useRef(false)
+  const complete = useRef(onComplete)
+  // The latest handler, so Stop does not act on the screen as it was when recording began.
+  complete.current = onComplete
+
+  useEffect(() => {
+    onRecordingChange?.(recording)
+    if (!recording) return undefined
+    setSeconds(0)
+    const timer = setInterval(() => setSeconds((value) => value + 1), 1000)
+    return () => clearInterval(timer)
+  }, [recording])
+
+  useEffect(() => () => {
+    discard.current = true
+    if (recorder.current?.state === 'recording') recorder.current.stop()
+  }, [])
+
+  async function start() {
+    setError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const chunks = []
+      const media = new MediaRecorder(stream)
+      media.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data) }
+      media.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop())
+        setRecording(false)
+        if (discard.current) return
+        const type = media.mimeType || 'audio/webm'
+        const extension = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
+        complete.current(new File(chunks, `visit-recording.${extension}`, { type }))
+      }
+      discard.current = false
+      recorder.current = media
+      media.start()
+      setRecording(true)
+    } catch (e) {
+      setError(e.name === 'NotAllowedError'
+        ? 'Microphone access was blocked. Allow the microphone for this page and try again.'
+        : 'No working microphone was found.')
+    }
+  }
+
+  function stop(shouldDiscard = false) {
+    discard.current = shouldDiscard
+    if (recorder.current?.state === 'recording') recorder.current.stop()
+  }
+
+  return { recording, seconds, error, start, stop }
+}
 
 export default function VisitTranscription({
   consultations,
@@ -9,10 +72,13 @@ export default function VisitTranscription({
   onSave,
   onUpload,
   onTranscribe,
+  onRecordingChange,
+  stage,
   busy,
   locked,
 }) {
   const consultation = consultations.find((item) => item.id === Number(consultationId))
+  const recorder = useRecorder(onUpload, onRecordingChange)
 
   return (
     <div className="visit-transcription">
@@ -20,6 +86,7 @@ export default function VisitTranscription({
         Visit record
         <select
           value={consultationId || ''}
+          disabled={busy || recorder.recording}
           onChange={(event) => onSelectConsultation(event.target.value)}
         >
           <option value="">Select a visit</option>
@@ -31,9 +98,24 @@ export default function VisitTranscription({
         </select>
       </label>
 
+      <div className={`recorder ${recorder.recording ? 'is-recording' : ''}`}>
+        {recorder.recording ? (
+          <>
+            <span className="recorder-live" role="status"><i /> Recording {clock(recorder.seconds)}</span>
+            <button type="button" className="btn primary small" onClick={() => recorder.stop()}><Square size={13} /> Stop and fill report</button>
+            <button type="button" className="btn secondary small" onClick={() => recorder.stop(true)}><Trash2 size={13} /> Discard</button>
+          </>
+        ) : (
+          <button type="button" className="btn primary small" disabled={busy} onClick={recorder.start}><Mic size={15} /> Record discussion</button>
+        )}
+        <small>Tell the patient before recording.{locked && !recorder.recording && ' This visit is closed, so a new visit will be started.'}</small>
+      </div>
+      {recorder.error && <div className="error-box">{recorder.error}</div>}
+      {stage && <div className="recorder-stage" role="status">{stage}</div>}
+
       {consultation?.audio_filename && (
         <div className="media-status">
-          <p><FileAudio2 size={15} /> Recording stored locally: {consultation.audio_filename}</p>
+          <p><FileAudio2 size={15} /> A recording for this visit is waiting to be transcribed.</p>
           <button type="button" className="btn secondary small" disabled={busy || locked} onClick={onTranscribe}>
             Retry transcription
           </button>
@@ -41,24 +123,24 @@ export default function VisitTranscription({
       )}
 
       <label className="transcript-field">
-        Reviewed transcript
+        Transcript (editable)
         <textarea
           rows="12"
           disabled={locked || busy}
           value={transcript}
           onChange={(event) => onTranscriptChange(event.target.value)}
-          placeholder="Upload an audio/video visit recording to transcribe it offline, or enter a reviewed transcript here."
+          placeholder="Record the discussion, upload a recording, or type the conversation here."
         />
       </label>
 
       <div className="transcript-actions">
         <label className="btn secondary small upload-control">
           <Upload size={15} />
-          {busy ? 'Processing…' : 'Transcribe audio/video'}
+          {busy ? 'Processing…' : 'Upload recording'}
           <input
             type="file"
             accept="audio/*,video/*,.m4a,.mp3,.wav,.ogg,.webm,.mp4,.mov,.mkv,.avi"
-            disabled={locked || busy}
+            disabled={busy || recorder.recording}
             onChange={(event) => {
               const file = event.target.files?.[0]
               if (file) onUpload(file)
@@ -77,7 +159,7 @@ export default function VisitTranscription({
         </button>
       </div>
       <p className="local-ai-caption">
-        Media is stored locally and transcribed with Faster-Whisper on this computer. Verify the transcript before using it.
+        <ShieldCheck size={13} /> Audio stays on this computer: Faster-Whisper transcribes it offline and the recording is then deleted.
       </p>
     </div>
   )

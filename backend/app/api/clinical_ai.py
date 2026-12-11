@@ -10,11 +10,11 @@ from sqlalchemy.orm import Session
 from app.ai.clinical_assistant import build_messages
 from app.ai.llm_service import LocalAIUnavailable, LocalLLMService
 from app.ai.patient_summary import SummaryContent, build_record, generate_summary, has_enough_to_summarise, record_hash, unverified_figures
-from app.ai.report_generator import ReportGenerator
+from app.ai.report_generator import ReportGenerator, draft_warnings
 from app.core.config import settings
 from app.core.deps import current_doctor
 from app.database.session import get_db
-from app.models.entities import Consultation, Doctor, Patient, PatientSummary, now
+from app.models.entities import Consultation, Doctor, PatientSummary, now
 from app.services.access import owned_patient
 from app.services.audit import record
 
@@ -39,39 +39,6 @@ class ReportDraftIn(BaseModel):
     patient_id: int
     consultation_id: int | None = None
     transcript: str = Field(min_length=1, max_length=50000)
-
-
-def patient_context(patient: Patient) -> str:
-    parts = [
-        f"Patient: {patient.full_name} ({patient.patient_code})",
-        f"Date of birth: {patient.date_of_birth}; gender: {patient.gender}",
-    ]
-    parts.extend(
-        f"Allergy: {item.substance}; reaction: {item.reaction or 'not recorded'}; severity: {item.severity}"
-        for item in patient.allergies
-    )
-    parts.extend(
-        f"Medical history ({item.category}): {item.title}. {item.details or ''}"
-        for item in patient.histories
-    )
-    parts.extend(
-        f"Medication: {item.name}; dose: {item.dose or 'not recorded'}; "
-        f"instructions: {item.instructions or 'not recorded'}; active: {item.active}"
-        for item in patient.medications
-    )
-    parts.extend(
-        f"Consultation {item.consulted_at:%Y-%m-%d} ({item.status}): {item.notes or ''}"
-        + (f" Transcript: {item.transcript.text}" if item.transcript else "")
-        for item in patient.consultations
-    )
-    parts.extend(
-        f"Clinical report ({item.updated_at:%Y-%m-%d}, {item.status}): "
-        f"complaint: {item.chief_complaint}; history: {item.history_present_illness}; "
-        f"diagnosis: {item.diagnosis}; medications: {item.medications}; "
-        f"plan: {item.treatment_plan}"
-        for item in patient.reports
-    )
-    return "\n".join(parts)
 
 
 def call_local_ai(action):
@@ -155,9 +122,9 @@ def generate_report_draft(
         ).first()
         if not consultation:
             raise HTTPException(404, "Consultation not found for this patient")
-    draft = call_local_ai(
-        lambda: report_generator.generate(data.transcript, patient_context(patient))
-    )
+    allergens = [item.substance for item in patient.allergies]
+    known_names = ", ".join([item.name for item in patient.medications] + allergens)
+    draft = call_local_ai(lambda: report_generator.generate(data.transcript, known_names))
     record(db, doctor.id, "report.ai_draft_generated", "patient", patient.id)
     db.commit()
-    return draft.model_dump()
+    return {**draft.model_dump(), "warnings": draft_warnings(draft, data.transcript, allergens)}

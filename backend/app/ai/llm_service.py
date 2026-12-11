@@ -43,8 +43,10 @@ class LocalLLMService:
                 "Local Ollama is unavailable. Start Ollama and install the configured model."
             ) from exc
 
-    def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None) -> str:
+    def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None, num_ctx: int | None = None) -> str:
         payload = {"prompt": prompt, "stream": False}
+        if num_ctx:
+            payload["options"] = {"num_ctx": num_ctx, "temperature": 0}
         if schema:
             payload["format"] = schema
         elif json_mode:

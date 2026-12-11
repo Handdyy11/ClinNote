@@ -4,16 +4,24 @@ ClinNote can run transcription and patient-scoped language-model features locall
 
 ## Offline transcription with Faster-Whisper
 
-The API accepts audio and video files (including WAV, MP3, M4A, WebM, MP4, MOV, and MKV) up to 100 MB. Files are stored under `backend/data/audio`. Faster-Whisper runs on CPU with int8 quantization and saves the transcript to the selected consultation. Audio/video is not sent to an external transcription service.
+On a patient's Transcript tab, **Record discussion** records from the microphone. **Stop and fill report** then runs: local Whisper transcript, local Ollama draft, filled into the editable report. Nothing is saved to the report or finalised until the doctor does it. An existing audio or video file (up to 100 MB) can be uploaded instead.
 
-From the `backend` folder, install the Python requirements and download/cache the configured model:
+Download the model once (needs internet), from the `backend` folder:
 
 ```powershell
-python -m pip install -r requirements.txt
 python -m app.ai.download_whisper
 ```
 
-The first model download requires internet access. Once the model is cached, transcription can run offline. `WHISPER_MODEL` in `.env` defaults to `base`; larger models generally need more memory and take longer. If model loading fails, use the Transcript tab's retry action after installing/caching the model.
+Set `WHISPER_MODEL` in `.env` (`small` is recommended; `base` is faster and less accurate). After the download, the app loads the model with `local_files_only`, so transcription never contacts the model host.
+
+Privacy:
+
+- Audio goes only from the browser on this computer to the local API. Browser speech recognition is not used, because it can send audio to an online service.
+- The recording is deleted once its transcript is saved. If transcription fails, it is kept in `backend/data/audio` (ignored by git) so it can be retried. `KEEP_AUDIO=true` keeps all recordings.
+- Transcripts and reports are stored **unencrypted** in the SQLite database. Use synthetic data only.
+- Tell the patient before recording.
+
+The draft is checked for figures that are not in the transcript and for recorded allergens listed under medications. These checks do not catch every mistake.
 
 ## Local summaries, Q&A, and report drafts with Ollama
 
