@@ -1,0 +1,3 @@
+# Git must not convert line endings inside these files
+*.pdf binary
+*.db binary
