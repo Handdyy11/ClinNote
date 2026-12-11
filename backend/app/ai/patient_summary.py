@@ -11,9 +11,10 @@ from pydantic import BaseModel, ValidationError
 
 from app.ai.llm_service import LocalLLMService
 from app.models.entities import ClinicalReport, Patient
+from app.services.documents import findings_line
 
 # Bump when the prompt or output shape changes so cached summaries are rebuilt.
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 # Keeps the prompt comfortably inside the model context window (see llm_service).
 MAX_RECORD_CHARS = 18000
 
@@ -82,6 +83,23 @@ def _visit_blocks(patient: Patient) -> list[tuple]:
     return blocks
 
 
+MAX_DOCUMENT_CHARS = 1500
+
+
+def _document_blocks(patient: Patient) -> list[tuple]:
+    blocks = []
+    for document in patient.documents:
+        if not document.text:
+            continue
+        date = f"{document.report_date:%Y-%m-%d}"
+        lines = [f"[{date}] Uploaded {document.category.lower()} ({document.title})"]
+        if important := findings_line(document):
+            lines.append(f"Important: {important}")
+        lines.append(f"Contents: {document.text[:MAX_DOCUMENT_CHARS]}")
+        blocks.append((date, "\n".join(lines)))
+    return blocks
+
+
 def build_record(patient: Patient) -> tuple[str, dict]:
     """Return the text sent to the model and a count of the sources used."""
     header = [f"Gender: {patient.gender}; date of birth: {patient.date_of_birth}"]
@@ -92,11 +110,11 @@ def build_record(patient: Patient) -> tuple[str, dict]:
         for m in patient.medications
     ]
 
-    reports, visits = _report_blocks(patient), _visit_blocks(patient)
+    reports, visits, documents = _report_blocks(patient), _visit_blocks(patient), _document_blocks(patient)
     # Newest entries win when the record is too long; the oldest are left out.
     budget = MAX_RECORD_CHARS - len("\n".join(header))
     kept, omitted = [], 0
-    for date, block in sorted(reports + visits, key=lambda item: item[0], reverse=True):
+    for date, block in sorted(reports + visits + documents, key=lambda item: item[0], reverse=True):
         if len(block) <= budget:
             kept.append((date, block))
             budget -= len(block)
@@ -105,13 +123,15 @@ def build_record(patient: Patient) -> tuple[str, dict]:
 
     body = "\n\n".join(block for _, block in sorted(kept, key=lambda item: item[0]))
     record = "\n".join(header) + "\n\nENTRIES, OLDEST FIRST:\n" + (body or "No reports or visit notes.")
-    return record, {"reports": len(reports), "visits": len(patient.consultations), "omitted": omitted}
+    return record, {"reports": len(reports), "visits": len(patient.consultations), "documents": len(documents), "omitted": omitted}
 
 
 def has_enough_to_summarise(patient: Patient) -> bool:
     # With only a condition list or a short note, a small model pads the summary
     # with links and advice that are not in the record.
-    return bool(_report_blocks(patient) or any(visit.transcript for visit in patient.consultations))
+    return bool(
+        _report_blocks(patient) or _document_blocks(patient) or any(visit.transcript for visit in patient.consultations)
+    )
 
 
 def record_hash(record: str, model: str) -> str:
@@ -138,6 +158,12 @@ def generate_summary(llm: LocalLLMService, record: str) -> SummaryContent:
         "- Never guess what happened next. If a medicine was stopped and no replacement is written, there is none.\n"
         "- Do not say something was asked, discussed or done unless the record says so.\n"
         "- Do not recommend any treatment.\n"
+        "- Entries marked 'Uploaded' are test and other reports. Their results outside the reference range "
+        "matter: name the newest ones in the overview or observations, without calling them a diagnosis.\n"
+        "- A test result is not a diagnosis. Never add a condition because of a value; list a condition only "
+        "when the record names it.\n"
+        "- Do not say that anything is normal, or mention missed medicine or side effects, unless the record does.\n"
+        "- An uploaded result dated after the last clinical report is the latest reading.\n"
         "- Report each change only under the date of the entry where it first happened. "
         "A medicine listed again in a later entry has not changed.\n"
         "- In overview and conditions, do not write any numbers: say improved, worsened or unchanged by comparing "
@@ -158,6 +184,19 @@ def generate_summary(llm: LocalLLMService, record: str) -> SummaryContent:
         content = SummaryContent.model_validate_json(response)
     except ValidationError as exc:
         raise ValueError("The local model did not return a valid summary. Please retry.") from exc
+    # A condition is only kept when the record itself names it, not when the model infers it from a value.
+    recorded = set(re.findall(r"[a-z]+", record.lower()))
+    content.conditions = [
+        item for item in content.conditions
+        if all(word in recorded for word in re.findall(r"[a-z]+", item.name.lower()) if len(word) > 3)
+    ]
+    # With results outside range on file, a blanket "within normal limits" from the model is not safe to show.
+    if "outside reference range" in record:
+        sentences = re.split(r"(?<=[.!?])\s+", content.overview)
+        content.overview = " ".join(
+            s for s in sentences
+            if not re.search(r"within (the )?(reference|normal)|\b(is|are|remains?) (currently )?normal\b", s, re.IGNORECASE)
+        )
     # Drop events dated with something that does not appear in the record.
     known_dates = set(re.findall(r"\d{4}-\d{2}-\d{2}", record))
     content.timeline = sorted((e for e in content.timeline if e.date in known_dates), key=lambda e: e.date)

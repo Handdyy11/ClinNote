@@ -8,6 +8,7 @@ from app.schemas.dto import PatientIn, PatientOut, AllergyIn, HistoryIn, Medicat
 from app.core.deps import current_doctor
 from app.services.access import owned_patient
 from app.services.audit import record
+from app.api.documents import view as document_view
 
 router = APIRouter(prefix="/patients", tags=["Patients"])
 
@@ -28,6 +29,7 @@ def patient_workspace(patient_id: int, doctor: Doctor = Depends(current_doctor),
     record(db, doctor.id, "patient.viewed", "patient", patient.id); db.commit()
     return {"patient": PatientOut.model_validate(patient), "allergies": patient.allergies, "history": patient.histories,
       "medications": patient.medications, "reports": patient.reports,
+      "documents": [document_view(d) for d in sorted(patient.documents, key=lambda d: (d.report_date, d.id), reverse=True)],
       # Transcripts are a lazy relationship, so they have to be included explicitly.
       "consultations": [{"id": c.id, "consulted_at": c.consulted_at, "status": c.status, "notes": c.notes, "audio_filename": c.audio_filename,
         "transcript": {"text": c.transcript.text, "source": c.transcript.source} if c.transcript else None} for c in patient.consultations]}

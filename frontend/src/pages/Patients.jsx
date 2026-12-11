@@ -3,6 +3,7 @@ import { Link,useNavigate,useParams } from 'react-router-dom'
 import { Search,Plus,ArrowLeft,AlertTriangle,Sparkles,Save,Check } from 'lucide-react'
 import api, { explainApiError } from '../services/api'
 import VisitTranscription from '../components/VisitTranscription'
+import PatientDocuments, { findingsText, reportDate } from '../components/PatientDocuments'
 import PatientSummary from '../components/PatientSummary'
 import ClinicalAssistant from '../components/ClinicalAssistant'
 import './PatientProfile.css'
@@ -184,7 +185,8 @@ export function PatientWorkspace() {
       })
       setReportForm(Object.fromEntries(reportFields.map(([key]) => [key, result.data[key] || ''])))
       setDraftWarnings(result.data.warnings || [])
-      setNotice('Report filled from the transcript. Check and edit every field, then save.')
+      const used = result.data.report_sources || []
+      setNotice(`Report filled from the transcript${used.length ? ` and ${used.length} uploaded report(s)` : ''}. Check and edit every field, then save.`)
     } catch (e) {
       setError(e.response?.data?.detail || 'Could not generate a local AI draft.')
     }
@@ -267,6 +269,14 @@ export function PatientWorkspace() {
     } finally {
       setReportBusy(false)
     }
+  }
+
+  function addToReport(item) {
+    const line = `From uploaded ${item.category.toLowerCase()} dated ${reportDate(item.report_date)}: ${findingsText(item)}`
+    setReportForm((current) => (current.clinical_findings.includes(findingsText(item))
+      ? current
+      : { ...current, clinical_findings: [current.clinical_findings.trim(), line].filter(Boolean).join('\n') }))
+    setNotice('Added to Clinical findings. Check it, then save the report.')
   }
 
   if (error && !data) return <div className="error-box">{error}</div>
@@ -400,6 +410,14 @@ export function PatientWorkspace() {
                 <Plus size={14} /> Add allergy
               </button>
             </div>
+            <PatientDocuments
+              key={patient.id}
+              patientId={patient.id}
+              documents={data.documents}
+              onChange={load}
+              onAddToReport={addToReport}
+              canAdd={!reportLocked}
+            />
             <div className="patient-panel-section-title">Medications & contact</div>
             {data.medications.length ? data.medications.map((item) => (
               <div className="patient-detail-row" key={item.id}>

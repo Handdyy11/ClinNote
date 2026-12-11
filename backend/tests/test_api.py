@@ -1,4 +1,5 @@
 import json
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -265,3 +266,49 @@ def test_unsupported_diagnosis_and_follow_up_are_removed():
     assert draft_warnings(draft, said, []) == []
     kept = remove_unsupported(StructuredReport(diagnosis="Viral fever", follow_up="In 3 days"), "This is a viral fever. Come back in three days.")
     assert kept.diagnosis == "Viral fever" and kept.follow_up == "In 3 days"
+
+
+def test_out_of_range_results_are_found_from_the_printed_range():
+    from app.ai.document_reader import abnormal_results, impression
+
+    text = "\n".join([
+        "Haemoglobin 12.8 g/dL 12.0 - 15.5",
+        "HbA1c 7.2 % 4.0-5.6",
+        "Vitamin B12 168 pg/mL 200-900",
+        "LDL Cholesterol 118 mg/dL < 100",
+        "HDL Cholesterol 52 mg/dL > 40",
+        "Platelet Count 1,00,000 /uL 1,50,000 - 4,50,000",
+        "WBC 11.8 10^3/uL 4.0 - 11.0",
+        "Date: 08-12-2026",
+        "Impression: Grade 1 fatty liver.",
+        "Dr. Example, Radiologist",
+    ])
+    assert [line.split()[0] for line in abnormal_results(text)] == ["HbA1c", "Vitamin", "LDL", "Platelet", "WBC"]
+    assert impression(text) == "Grade 1 fatty liver."
+
+
+def test_uploaded_reports_are_private_and_feed_the_draft(monkeypatch, tmp_path):
+    from app.api import clinical_ai, documents
+
+    monkeypatch.setattr(documents, "DOCUMENT_DIR", tmp_path)
+    monkeypatch.setattr(clinical_ai.llm, "chat", lambda messages, **_: json.dumps(
+        {field: "" for field in ("chief_complaint", "history_present_illness", "medical_history", "clinical_findings",
+                                 "diagnosis", "medications", "treatment_plan", "advice", "follow_up")}))
+    owner, other = account("docs-owner@example.com"), account("docs-other@example.com")
+    patient = client.post("/api/patients", headers=owner, json={"full_name": "Report Patient", "date_of_birth": "1980-05-01"}).json()
+    url = f"/api/patients/{patient['id']}/documents"
+    report = {"file": ("blood.txt", b"HbA1c 7.2 % 4.0 - 5.6")}
+    assert client.post(url, headers=other, files=report).status_code == 404
+    assert client.post(url, headers=owner, files={"file": ("a.exe", b"x")}).status_code == 415
+    saved = client.post(url, headers=owner, files=report, data={"category": "Blood report"})
+    assert saved.status_code == 201 and saved.json()["abnormal"] == ["HbA1c 7.2 % 4.0 - 5.6 [high]"]
+    document = saved.json()["id"]
+    assert len(client.get(f"/api/patients/{patient['id']}", headers=owner).json()["documents"]) == 1
+    draft = client.post("/api/ai/reports/draft", headers=owner, json={"patient_id": patient["id"], "transcript": "Hello."}).json()
+    assert "HbA1c 7.2" in draft["clinical_findings"] and draft["report_sources"] == ["blood.txt"]
+    assert client.get(f"/api/documents/{document}/file", headers=other).status_code == 404
+    assert client.delete(f"/api/documents/{document}", headers=other).status_code == 404
+    assert client.get(f"/api/documents/{document}/file", headers=owner).content == b"HbA1c 7.2 % 4.0 - 5.6"
+    assert client.delete(f"/api/documents/{document}", headers=owner).status_code == 204
+    assert not list(tmp_path.iterdir())
+

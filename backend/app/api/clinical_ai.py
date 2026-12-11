@@ -17,6 +17,7 @@ from app.database.session import get_db
 from app.models.entities import Consultation, Doctor, PatientSummary, now
 from app.services.access import owned_patient
 from app.services.audit import record
+from app.services.documents import draft_findings
 
 router = APIRouter(prefix="/ai", tags=["Local clinical AI"])
 llm = LocalLLMService()
@@ -127,4 +128,9 @@ def generate_report_draft(
     draft = call_local_ai(lambda: report_generator.generate(data.transcript, known_names))
     record(db, doctor.id, "report.ai_draft_generated", "patient", patient.id)
     db.commit()
-    return {**draft.model_dump(), "warnings": draft_warnings(draft, data.transcript, allergens)}
+    # Checked against the transcript before report results, which come from files, are added.
+    warnings = draft_warnings(draft, data.transcript, allergens)
+    from_reports, sources = draft_findings(patient)
+    if from_reports:
+        draft.clinical_findings = f"{draft.clinical_findings}\n{from_reports}".strip()
+    return {**draft.model_dump(), "warnings": warnings, "report_sources": sources}

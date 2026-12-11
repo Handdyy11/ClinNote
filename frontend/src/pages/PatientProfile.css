@@ -691,3 +691,8 @@ button.condition-record {
     flex: none;
   }
 }
+
+.summary-result {
+  display: block;
+  font-weight: 400;
+}

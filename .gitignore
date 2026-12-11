@@ -21,3 +21,5 @@ Thumbs.db
 
 # Patient recordings must never be committed
 backend/data/audio/
+backend/data/documents/
+backend/data/clinnote-old.db

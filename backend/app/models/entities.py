@@ -42,6 +42,7 @@ class Patient(Base):
     medications: Mapped[list["Medication"]] = relationship(back_populates="patient", cascade="all, delete-orphan")
     reports: Mapped[list["ClinicalReport"]] = relationship(back_populates="patient", cascade="all, delete-orphan")
     appointments: Mapped[list["Appointment"]] = relationship(back_populates="patient", cascade="all, delete-orphan")
+    documents: Mapped[list["PatientDocument"]] = relationship(back_populates="patient", cascade="all, delete-orphan")
 
 
 class Allergy(Base):
@@ -135,6 +136,22 @@ class Appointment(Base):
     reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="scheduled")
     patient: Mapped[Patient] = relationship(back_populates="appointments")
+
+
+class PatientDocument(Base):
+    """An uploaded lab, imaging or other report. The file is stored on disk, its text here."""
+    __tablename__ = "patient_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), index=True)
+    doctor_id: Mapped[int] = mapped_column(ForeignKey("doctors.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    stored_name: Mapped[str] = mapped_column(String(80))
+    report_date: Mapped[date] = mapped_column(Date)
+    text: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    patient: Mapped[Patient] = relationship(back_populates="documents")
 
 
 class PatientSummary(Base):

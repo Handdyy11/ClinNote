@@ -55,6 +55,16 @@ The chat sends the model this patient's full record, appointments, and the last 
 
 “Generate draft from transcript” returns structured content to the editor; it does not save or finalise the report automatically. A clinician must verify every field and explicitly save/finalise. Model output may be incomplete or incorrect and is not a diagnosis or treatment recommendation.
 
+## Uploaded reports
+
+Lab, imaging, prescription and other reports can be uploaded on the patient page (PDF, JPG/PNG, .docx or .txt, up to 15 MB). Files are saved in `backend/data/documents` (ignored by git) and their text in the SQLite database.
+
+- Text is read on this computer: directly from PDFs and Word files, and with RapidOCR for photos and scans. Install with `pip install -r requirements.txt` (OCR needs Python 3.12 or earlier).
+- Results outside their printed reference range, and a report's "Impression" or "Conclusion", are picked out by code rather than by the language model.
+- The AI summary and chat include uploaded reports. "Generate draft from transcript" adds results from reports uploaded since the last signed report to Clinical findings; "Add to report" does the same for one file.
+- OCR can misread a photo, so the doctor should open the original before relying on a value. Handwriting is not read reliably.
+- Synthetic samples are in `outputs/sample-reports`.
+
 ## Data handling notes
 
 - Recordings are deleted after successful transcription unless KEEP_AUDIO=true.

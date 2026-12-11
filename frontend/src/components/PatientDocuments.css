@@ -1,0 +1,74 @@
+.patient-documents {
+  display: grid;
+  gap: 8px;
+}
+
+.document-item {
+  display: grid;
+  gap: 4px;
+  padding: 8px 9px;
+  border: 1px solid #e1ecea;
+  border-radius: 8px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.document-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.document-head > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.document-head button {
+  padding: 3px;
+  border: 0;
+  background: none;
+  color: #5f7a81;
+  cursor: pointer;
+}
+
+.document-item span {
+  color: #5f767d;
+}
+
+.document-item .document-flag {
+  color: #a3503a;
+}
+
+.document-add {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0f8a7e;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.document-upload {
+  display: grid;
+  gap: 6px;
+}
+
+.document-upload select,
+.document-upload input[type='date'] {
+  width: 100%;
+  font-size: 11px;
+}
+
+.document-upload .upload-control {
+  justify-content: center;
+}
+
+.document-upload small {
+  color: #7a8f94;
+  font-size: 9px;
+}

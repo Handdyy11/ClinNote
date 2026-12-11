@@ -15,6 +15,8 @@ const READINGS = [
 // so they appear immediately and cannot be dropped or altered by the AI.
 function RecordedFacts({ data, children }) {
   const medications = data.medications.filter((item) => item.active)
+  // Newest first; only the reports that have something to point out.
+  const reportResults = data.documents.filter((item) => item.abnormal.length || item.impression).slice(0, 3)
   const superseded = new Set(data.reports.filter((item) => item.status === 'finalised').map((item) => item.amended_from_id))
   const lastSigned = data.reports
     .filter((item) => item.status === 'finalised' && !superseded.has(item.id))
@@ -37,6 +39,18 @@ function RecordedFacts({ data, children }) {
           <span key={item.id}>{item.substance} · {item.reaction || 'reaction not recorded'} · {item.severity}</span>
         )) : <span>None recorded</span>}
       </div>
+      {reportResults.length > 0 && (
+        <div className="summary-block summary-alert">
+          <b><AlertTriangle size={12} /> From uploaded reports</b>
+          {reportResults.map((item) => (
+            <span key={item.id}>
+              <strong>{item.category} · {formatDate(`${item.report_date}T00:00:00`)}</strong>
+              {item.abnormal.map((line) => <span key={line} className="summary-result">{line}</span>)}
+              {item.impression && <span className="summary-result">Impression: {item.impression}</span>}
+            </span>
+          ))}
+        </div>
+      )}
       {children}
       <div className="summary-block">
         <b>Current medications</b>
@@ -97,6 +111,11 @@ export default function PatientSummary({ patientId, data }) {
   const summary = result?.summary
   const retry = (refresh) => setRequest((current) => ({ count: current.count + 1, refresh }))
 
+  // The AI overview leans on past reports, so say when there are newer results it may not reflect.
+  const lastSignedDate = data.reports.filter((item) => item.status === 'finalised')
+    .map((item) => item.created_at.slice(0, 10)).sort().pop() || ''
+  const newerResults = data.documents.some((item) => item.abnormal.length && item.report_date > lastSignedDate)
+
   return (
     <div className="patient-summary-content">
       <div className="local-ai-banner"><Sparkles size={16} /> Generated on this computer by Ollama · Verify against source records.</div>
@@ -125,7 +144,10 @@ export default function PatientSummary({ patientId, data }) {
               <span>These figures are not in the patient record: {result.unverified_figures.join(', ')}</span>
             </div>
           )}
-          <div className="summary-block"><b>AI overview</b><span>{summary.overview}</span></div>
+          <div className="summary-block">
+            <b>AI overview</b><span>{summary.overview}</span>
+            {newerResults && <span><em>Newer uploaded results are outside range. Check them above.</em></span>}
+          </div>
           {summary.observations.length > 0 && (
             <div className="summary-block summary-check">
               <b>Check at this visit</b>
@@ -157,6 +179,7 @@ export default function PatientSummary({ patientId, data }) {
           <div className="summary-footer">
             <span>
               Built from {result.sources.reports} report(s) and {result.sources.visits} visit(s)
+              {result.sources.documents > 0 && ` and ${result.sources.documents} uploaded report(s)`}
               {result.sources.omitted > 0 && ` · ${result.sources.omitted} older entries left out`}
               {' '}· {result.model} · {new Date(result.generated_at).toLocaleString()}
             </span>
